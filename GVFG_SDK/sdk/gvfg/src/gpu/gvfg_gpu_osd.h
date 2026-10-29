@@ -15,8 +15,9 @@ public:
     GpuOsdProcessor();
     ~GpuOsdProcessor();
 
-    gvfg_status_t configure(const gvfg_channel_osd_config_t &config);
-    void clear();
+    gvfg_status_t configure(uint32_t index, const gvfg_channel_osd_config_t &config);
+    gvfg_status_t clear(uint32_t index);
+    gvfg_status_t setVisible(uint32_t index, int visible);
     // writableSource must equal source.data. Only the backend can grant this
     // writable SDK-owned storage, held until the caller releases the frame.
     // The default-OFF experimental override admits driver storage only after

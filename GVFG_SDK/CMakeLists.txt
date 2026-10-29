@@ -2,8 +2,8 @@ cmake_minimum_required(VERSION 3.16)
 
 project(gvfg_sdk LANGUAGES CXX)
 
-# Version policy: new features bump MINOR and reset PATCH; bug fixes bump PATCH.
-set(GVFG_SDK_VERSION "2.1.1")
+# Version policy: breaking public API changes bump MAJOR; features bump MINOR; fixes bump PATCH.
+set(GVFG_SDK_VERSION "3.0.0")
 
 option(GVFG_EXPERIMENTAL_ZERO_COPY_OSD_INPLACE
     "UNSAFE local experiment: write OSD into driver zero-copy buffers" OFF)

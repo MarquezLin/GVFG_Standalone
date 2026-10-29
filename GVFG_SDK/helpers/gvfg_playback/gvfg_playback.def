@@ -13,7 +13,6 @@ EXPORTS
     gvfg_playback_reset_timeline
     gvfg_playback_stop
     gvfg_playback_destroy
-    gvfg_playback_get_stats
     gvfg_playback_get_preview_info
     gvfg_playback_get_preview_stats
     gvfg_playback_get_delivery_stats

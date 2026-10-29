@@ -1,6 +1,6 @@
 # GVFG Standalone SDK
 
-目前 SDK 版本為 2.1.1，來源是 [GVFG_SDK/CMakeLists.txt](GVFG_SDK/CMakeLists.txt)。
+目前 SDK 版本為 3.0.0，來源是 [GVFG_SDK/CMakeLists.txt](GVFG_SDK/CMakeLists.txt)。
 擷取使用 `gvfg.dll`；選用播放功能使用 `gvfg_playback.dll`。Audio 與 Preview 是
 Playback 內部靜態 library，不再各自部署 DLL。
 

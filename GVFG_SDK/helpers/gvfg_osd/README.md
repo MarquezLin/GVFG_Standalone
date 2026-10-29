@@ -6,12 +6,12 @@ live video frames, communicate with the driver, or present a preview. The
 library is linked into `gvfg.dll`; it is not installed or shipped as a
 separate customer DLL.
 
-The initial API supports:
+The helper supports:
 
 - YUY2 and Y210 output
 - printable ASCII text, up to 32 characters
-- Arial-preferred font with DirectWrite fallback, configurable pixel size,
-  RGB color, and `(x, y)` position
+- caller-selected installed font family (UTF-8), configurable pixel size,
+  RGB color, and `(x, y)` position; missing families are rejected
 - one non-wrapping line, with a shared DirectWrite layout for measurement and
   rendering at 96 DPI
 - BT.709 limited-range RGB-to-YUV conversion
@@ -32,14 +32,20 @@ device. Font size must be non-zero; the SDK does not impose the viewer's
 to `[0, frame width - text width]` and `[0, frame height - text height]` so the
 complete box remains visible. The internal render function returns `EINVAL`
 if the text box is larger than the frame. For live capture, the GPU processor
-detects that case before rendering and temporarily bypasses OSD while keeping
-capture and the requested OSD settings active. It retries when the settings,
+detects that case before rendering and temporarily skips only the oversized slot,
+keeping capture, the other slot, and the saved settings active. It retries when the settings,
 frame dimensions, or pixel format change. It does not shrink, truncate, or wrap
 the text to make it fit.
 
-For live SDK OSD, `GpuOsdProcessor` caches the non-zero mask bounds, aligned
-to complete YUV422 pixel pairs. Only this rectangle is uploaded, blended,
-and read back each frame. For non-zero-copy acquisition, the backend explicitly
+For live SDK OSD, each channel owns two independently configured slots. Each
+slot caches its YUV and A8 mask. The shared ROI is the union of both slots'
+non-zero mask bounds, aligned to complete YUV422 pixel pairs. A single compute
+dispatch blends slot 0 then slot 1, followed by one readback. Slot textures are
+uploaded on settings/geometry changes, not every frame. Hidden slots retain
+their rasterized surfaces and textures; shader visibility bits implement show/hide
+without rebuilding. If all slots are hidden, no blend or readback is performed.
+Clearing a slot discards its configuration and surfaces. An oversized slot is
+skipped independently, leaving capture and the other slot active. For non-zero-copy acquisition, the backend explicitly
 grants writable access to its currently held SDK-owned capture buffer: the
 GPU result replaces only that rectangle in place, retaining the original
 stride and size. No second full-frame copy or output-buffer resize is needed.

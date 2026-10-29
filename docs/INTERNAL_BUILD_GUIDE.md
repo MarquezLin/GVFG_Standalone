@@ -1,6 +1,11 @@
 # GVFG SDK 與 Demo 建置說明
 
-SDK version 由 `GVFG_SDK/CMakeLists.txt` 決定，目前為 2.1.1。
+SDK version 由 `GVFG_SDK/CMakeLists.txt` 決定，目前為 3.0.0。
+
+修改共用類別的成員配置或公開 API 後，先完整重建 SDK，再清理並重建使用它的 APP。
+連結成功不代表 object 使用相同的類別大小；標頭相依追蹤失效時，舊 object 可能造成
+heap corruption。SDK 3.0.0 的 OSD 與 Playback 統計介面含不相容變更，部署時必須配套
+使用同版 header、import library 與 DLL，不可只替換單一檔案。
 Sample version 由自己的 CMake 決定；目前 checkout 是內部分支，與 customer master 不必相同。
 
 SDK Debug 在原有等待流程實際收到格式事件時，透過 `OutputDebugStringA()`
@@ -112,6 +117,6 @@ package_release.bat "C:\path\to\gvfg_qt_preview.exe" "C:\Qt\6.10.2\msvc2022_64\b
 | 找不到 Playback symbol | 標頭、匯入庫、DLL 不配套，或誤連內部靜態 backend |
 | Sample 沒找到預建 SDK | 確認來源選擇、bin/lib 位置、MSVC／MinGW 匯入庫檔名 |
 | 視窗關閉後音訊停止 | 確認沒有停止 video producer 卻保留 audio-video 模式；隱藏預覽仍需影像時間軸 |
-| 狀態顯示 running 但無輸出 | 檢查 start／submit 回傳、last_error、buffering 與啟用串流資料 |
+| 已 start 但無輸出 | 檢查 start／submit 回傳與啟用串流資料；詳細狀態使用 Debug DLL 與私有 playback_debug.h 查詢 |
 
 本次文件變更只驗證文件／來源、範例與安裝規則；不因文件改版宣稱新增硬體測試。

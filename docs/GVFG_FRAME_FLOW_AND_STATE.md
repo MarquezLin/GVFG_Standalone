@@ -49,11 +49,11 @@ SDK 配置交付 buffer；Playback 接受 PCM16 後另有自己的副本。
 | start 後初始緩衝 | 等啟用串流與時間覆蓋範圍；音訊暫停，先準備 GPU |
 | 播放中 | 根據 master 排程，音訊補足小段輸出 lead，影像到期才提交 |
 | 重新緩衝 | 覆蓋範圍用盡，暫停共同時鐘與音訊，等待補足 |
-| 持續輸出錯誤 | last_error 保存錯誤，後續 submit 回報，等待 caller 處理 |
+| 持續輸出錯誤 | 後續 submit 回報同一錯誤，等待 caller 處理 |
 | stop | join worker、清 queue、結束音訊輸出；保留可重用的 Preview 物件 |
 | destroy | stop，再銷毀 Preview 與 handle |
 
-`running=1` 只表示 session 已啟動，不能取代 last_error 檢查。
+start 成功只表示 session 已啟動，仍須處理後續 submit 回傳的輸出錯誤。
 External／Audio master 的過期預覽可退休；未到期 frame 不提前顯示，音訊不因此任意丟包。
 隱藏預覽仍消化影像時間軸，不可停止 video submit 卻保留影音模式。
 

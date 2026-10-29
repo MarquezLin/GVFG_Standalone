@@ -8,6 +8,8 @@ EXPORTS
     gvfg_set_channel_zero_copy_enabled
     gvfg_get_channel_zero_copy_enabled
     gvfg_set_channel_video_format
+    gvfg_get_osd_fonts
+    gvfg_set_channel_osd_visible
     gvfg_measure_osd_text
     gvfg_set_channel_osd
     gvfg_clear_channel_osd

@@ -26,7 +26,7 @@ typedef enum gvfg_osd_pixel_format_t
 } gvfg_osd_pixel_format_t;
 
 /*
- * Generates an off-line OSD surface using the Arial system font. Text is
+ * Generates an off-line OSD surface using the requested installed system font. Text is
  * restricted to printable ASCII and at most GVFG_OSD_MAX_TEXT_CHARACTERS
  * characters on one line without wrapping. color_rgb is 0xRRGGBB.
  * x/y identify the top-left of the conservative measured text box (including
@@ -42,6 +42,7 @@ typedef struct gvfg_osd_config_t
     uint32_t height;
     uint32_t pixel_format;
     const char *text;
+    const char *font_family; /* UTF-8, NUL-terminated. */
     uint32_t text_length;
     int32_t x;
     int32_t y;
@@ -73,8 +74,12 @@ gvfg_osd_status_t gvfg_osd_measure(
     const char *text,
     uint32_t text_length,
     uint32_t font_size_px,
+    const char *font_family,
     uint32_t *out_width,
     uint32_t *out_height);
+
+/* SDK-owned snapshot, invalidated by the next call. Serialize call/read access. */
+gvfg_osd_status_t gvfg_osd_get_fonts(uint32_t *out_count, const char *const **out_names);
 
 gvfg_osd_status_t gvfg_osd_render(
     gvfg_osd_handle handle,

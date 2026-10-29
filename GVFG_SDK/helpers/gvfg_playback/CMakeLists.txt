@@ -5,6 +5,7 @@ add_library(gvfg_playback SHARED
     include/gvfg_playback.h
     src/gvfg_playback.cpp
     src/playback_timing.h
+    src/playback_debug.h
     src/signal_card.h
     src/signal_card.cpp
     src/signal_card.rc
@@ -20,7 +21,8 @@ target_include_directories(gvfg_playback
         ${CMAKE_CURRENT_SOURCE_DIR}/../gvfg_audio_playback/src
         ${CMAKE_CURRENT_SOURCE_DIR}/../gvfg_preview/src
 )
-target_compile_definitions(gvfg_playback PRIVATE GVFG_PLAYBACK_BUILD)
+target_compile_definitions(gvfg_playback PRIVATE GVFG_PLAYBACK_BUILD
+  GVFG_INTERNAL_DIAGNOSTICS=$<IF:$<CONFIG:Debug>,1,0>)
 target_link_libraries(gvfg_playback PRIVATE gvfg_audio_playback gvfg_preview user32 gdi32 comctl32)
 if(MSVC)
   target_compile_options(gvfg_playback PRIVATE /utf-8 /EHsc)

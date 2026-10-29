@@ -51,8 +51,8 @@ Playback 的錯誤型別是 gvfg_playback_status_t：OK=0、EINVAL=-1、ESTATE=-
 EOUTPUT=-3、EQUEUE_FULL=-4、EDISCONTINUITY=-5。
 例如 Capture 的 -4 是 EIO，Playback 的 -4 是 queue full；這正是不能混用 strerror 的原因。
 
-submit 是接受／複製，不是實體輸出完成。非同步 GPU／WASAPI 失敗會保存為 last_error，
-後續 submit 回報該錯誤；running 仍可能為 1。get_stats 回傳 OK 只是查詢成功。
+submit 是接受／複製，不是實體輸出完成。其他非同步輸出失敗會由後續 submit 回報；
+start 或 submit 成功不保證後續輸出一定正常。
 目前輸出錯誤沒有自動重建裝置的保證，由 caller 協調停止與重啟。
 
 | 情況 | ownership 與後續處理 |

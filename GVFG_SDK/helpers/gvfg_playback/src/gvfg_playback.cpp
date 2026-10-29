@@ -2,6 +2,7 @@
 #include "audio_output_internal.h"
 #include "preview_output_internal.h"
 #include "playback_timing.h"
+#include "playback_debug.h"
 #include "signal_card.h"
 #include <windows.h>
 #include <algorithm>
@@ -9,8 +10,6 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
-#include <cstring>
-#include <cstddef>
 #include <cstdlib>
 #include <deque>
 #include <limits>
@@ -49,7 +48,7 @@ struct gvfg_playback_t {
     gvfg_preview_handle preview = nullptr;
     gvfg_audio_player audio = nullptr;
     gvfg_playback_config_t config{};
-    gvfg_playback_stats_t stats{};
+    gvfg_playback_debug_stats_t stats{};
     std::deque<Video> videos;
     std::deque<Audio> audios;
     uint64_t video_bytes = 0, audio_bytes = 0;
@@ -376,7 +375,7 @@ gvfg_playback_status_t gvfg_playback_start(gvfg_playback p, const gvfg_playback_
     p->config = *c;
     if (c->mode == GVFG_PLAYBACK_VIDEO_ONLY) p->config.master = GVFG_PLAYBACK_MASTER_EXTERNAL;
     if (c->mode == GVFG_PLAYBACK_AUDIO_ONLY) p->config.master = GVFG_PLAYBACK_MASTER_AUDIO;
-    p->stats = {}; p->stats.struct_size = sizeof(p->stats); p->stats.buffering = 1;
+    p->stats = {}; p->stats.buffering = 1;
     p->stats.running = 1; p->stats.audio_rate_ratio = 1;
     p->stopping = false; p->first_video = p->last_video = p->first_audio = p->audio_end = 0;
     p->last_audio_delivery = p->video_bytes = p->audio_bytes = 0;
@@ -579,15 +578,11 @@ void gvfg_playback_destroy(gvfg_playback p) {
     gvfg_playback_stop(p); p->signal_card.attach(nullptr);
     gvfg_preview_destroy(p->preview); delete p;
 }
-gvfg_playback_status_t gvfg_playback_get_stats(gvfg_playback p, gvfg_playback_stats_t *s) {
-    // Keep 2.0.0/2.0.1 callers with the original struct size ABI-compatible.
-    constexpr uint32_t legacy_size = offsetof(gvfg_playback_stats_t, video_dropped);
-    constexpr uint32_t previous_size = offsetof(gvfg_playback_stats_t, sync_degraded);
-    if (!p || !s || (s->struct_size != sizeof(*s) && s->struct_size != legacy_size &&
-                    s->struct_size != previous_size)) return GVFG_PLAYBACK_EINVAL;
-    const uint32_t requested_size = s->struct_size;
+#if GVFG_INTERNAL_DIAGNOSTICS
+gvfg_playback_status_t gvfg_playback_debug_get_stats(gvfg_playback p, gvfg_playback_debug_stats_t *s) {
+    if (!p || !s) return GVFG_PLAYBACK_EINVAL;
     std::lock_guard<std::mutex> lock(p->mutex);
-    auto result = p->stats; result.struct_size = requested_size;
+    auto result = p->stats;
     result.video_queue_bytes = p->video_bytes; result.video_queue_frames = static_cast<uint32_t>(p->videos.size());
     if (p->has_audio() && p->audio) {
         const auto pos = audio_output_position(p->audio);
@@ -595,9 +590,10 @@ gvfg_playback_status_t gvfg_playback_get_stats(gvfg_playback p, gvfg_playback_st
         result.audio_queue_ms = (static_cast<double>(p->audio_bytes) / (p->config.audio_format.channels * 2) + pos.queued_frames) *
             1000.0 / p->config.audio_format.sample_rate;
     }
-    std::memcpy(s, &result, requested_size);
+    *s = result;
     return GVFG_PLAYBACK_OK;
 }
+#endif
 
 gvfg_playback_status_t gvfg_playback_get_preview_info(gvfg_playback p, gvfg_preview_info_t *s) {
     if (!p || !s) return GVFG_PLAYBACK_EINVAL;
