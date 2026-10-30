@@ -228,24 +228,8 @@ Video/audio 的 `timestamp_ns` 可在同一 process/session 內直接比較。�
 | `row_bytes`    | `int`      | Destination stride；NV12 的 Y/UV plane 共用此 stride |
 | `pixel_format` | `int`      | 要求的 `gvfg_gpu_output_format_t` 值                |
 
-例如，要建立一個與輸入 frame 同尺寸的 BGRA8 destination：
-
-```c
-const int row_bytes = source.width * 4;
-const uint64_t buffer_size = (uint64_t)row_bytes * (uint64_t)source.height;
-void *pixels = malloc((size_t)buffer_size);
-
-gvfg_gpu_output_buffer_t output = {0};
-output.data = pixels;
-output.data_size = buffer_size;
-output.row_bytes = row_bytes;
-output.pixel_format = GVFG_GPU_OUTPUT_BGRA8;
-
-gvfg_status_t status = gvfg_gpu_convert_to_buffer(&source, &output);
-/* 使用 pixels 後由 caller 呼叫 free(pixels)。 */
-```
-
 Caller 必須確認尺寸乘法沒有 overflow，並在 conversion 返回前保持 destination 有效。
+呼叫流程見 [使用手冊：GPU 轉換範例](../GVFG_CUSTOMER_API.md#gpu-轉換範例)。
 
 ### 1.18 `gvfg_event_type_t`
 
@@ -287,7 +271,7 @@ typedef struct gvfg_osd_font_list_t {
 ```
 
 `text` 為 NUL 結尾的 1–32 字元可列印 ASCII；`font_family` 為 NUL 結尾的 UTF-8
-已安裝字型家族名稱。Set 返回前複製兩個字串。沒有 `struct_size`、`text_length`。
+已安裝字型家族名稱。Set 返回前複製兩個字串。字串須以 NUL 結尾。
 `font_size_px` 必須非零；`color_rgb` 為 `0x00RRGGBB`；`x/y` 是文字框左上角影像座標。
 字型清單由 SDK 管理，客戶不能修改或 free，使用期限與完整行為見第 2.26 節。
 
@@ -696,115 +680,26 @@ gvfg_status_t gvfg_clear_channel_osd(
     gvfg_handle handle, int channel_index, uint32_t osd_index);
 ```
 
-每個已 open 的 channel 支援兩組獨立 OSD，`osd_index` 為 `0` 或 `1`；
-重疊時第 `1` 組蓋在第 `0` 組上。後續 `gvfg_read_channel_frame()` 交付含 OSD 的
-YUY2／Y210 frame，使用後照常 release。
+| 項目 | 契約 |
+|---|---|
+| channel／組別 | Set、visibility、Clear 要求 channel 已 open；`osd_index` 為 0 或 1，重疊時 1 在上方 |
+| `gvfg_get_osd_fonts()` | 不需要 handle；每次重新檢查 Windows 已安裝字型。成功時回傳 `count` 與 UTF-8 `names`，失敗時清單為空 |
+| 清單所有權 | SDK 擁有陣列及字串，caller 不可修改或 free；有效到下一次清單查詢（含失敗呼叫）或 DLL 卸載。長期保存需自行複製；查詢及讀取須由 caller 序列化 |
+| `gvfg_set_channel_osd()` | 設定並顯示一組，返回前複製文字與字型名稱，套用到後續 frame；失敗保留原設定 |
+| 文字／字型 | `text` 為 NUL 結尾的 1–32 個 ASCII 0x20–0x7e；`font_family` 為 NUL 結尾的 UTF-8 已安裝家族名稱。不接受缺少的字型或無效 UTF-8 |
+| 字級／顏色 | `font_size_px` 是非零 em 大小，不等於字形實際墨色高度；normal weight/style/stretch。`color_rgb` 為 0x00RRGGBB，輸出為 BT.709 limited range |
+| 位置／尺寸 | `x/y` 為保守量測文字框左上角，會限制在影像內。框太大時只暫停該組；設定或影像尺寸改變後可恢復，不縮字、截字或換行 |
+| `gvfg_set_channel_osd_visible()` | `visible` 只接受 0／1；隱藏保留設定，顯示不必重新 Set。顯示未設定或已清除的組別回傳 `GVFG_ESTATE` |
+| `gvfg_clear_channel_osd()` | 停用並清除指定組別；之後須重新 Set，不影響另一組 |
+| 設定生命週期 | `gvfg_destroy()` 後不保留設定；應用程式自行保存需要還原的內容 |
 
-- `gvfg_get_osd_fonts(&list)`：重新檢查 Windows 已安裝字型，取得當前可用家族名稱。
-  不需要 handle、callback 或客戶端 free。`list.count` 是數量，`list.names[i]` 是 UTF-8 名稱。
-  清單由 SDK 管理，指標有效到下一次呼叫此函式（包含失敗呼叫）或 DLL 卸載為止；
-  填入 UI 或長期保存時自行複製。呼叫及讀取借用清單須由 caller 序列化。
-- `gvfg_measure_osd_text(&config, &width, &height)`：使用設定中的文字、字型與大小量測；
-  忽略位置與顏色，不需要開啟裝置。
-- `gvfg_set_channel_osd(handle, channel, osd_index, &config)`：設定並顯示一組 OSD。
-  函式返回前同步複製文字與字型名稱；設定失敗保留該組原設定。
-- `gvfg_set_channel_osd_visible(handle, channel, osd_index, visible)`：`0` 隱藏、`1` 顯示。
-  保留設定、YUV 字圖、Mask 與 GPU 資源；單純 Hide／Show 不重新產生字圖。
-  影像尺寸或格式改變仍可能更新資源。尚未設定或已清除的組別不能直接 Show。
-- `gvfg_clear_channel_osd(handle, channel, osd_index)`：停用該組並清除設定與字圖快取；
-  後續須重新 Set 才能顯示，不影響另一組。
+- `GVFG_OK`：呼叫成功；不代表已交付的舊 frame 會改變。
+- `GVFG_EINVAL`：NULL pointer、無效字串／字型／字號／組別／visibility 等參數錯誤。
+- `GVFG_ESTATE`：channel 未 open，或要求顯示未設定的組別。
+- `GVFG_EIO`：量測、配置或其他處理失敗。
 
-`gvfg_channel_osd_config_t` 沒有 `struct_size` 或 `text_length`，欄位順序為：
-
-```c
-const char *text;        /* NUL 結尾，1–32 個可列印 ASCII 字元 */
-const char *font_family; /* NUL 結尾的 UTF-8 字型家族名稱，不是檔案路徑 */
-uint32_t font_size_px;   /* 大於 0 */
-uint32_t color_rgb;      /* 0x00RRGGBB */
-int32_t x;
-int32_t y;
-```
-
-客戶先在 Windows 安裝字型，再重新取得清單，將選到的名稱放入 `font_family`。
-只下載但未安裝的字型不會自動列入。字型名稱可為 UTF-8，但 OSD 文字仍只接受
-ASCII `0x20`–`0x7e`，不接受中文或換行。清單中的字型不保證含有所有語言的字元。
-不存在的字型或無效 UTF-8 名稱回傳 `GVFG_EINVAL`，不靜默改用 Arial。
-
-字型為 normal weight/style/stretch。字級傳給 DirectWrite 的 em 大小，繪製目標固定
-96 DPI，因此數值可對應影像像素；不是 Word 的 pt，也不是字形實際墨色高度。
-SDK 沒有 viewer 的 512 px UI 上限。顏色轉為 BT.709 limited range，由 GPU 混合。
-
-量測框包含排版空白、glyph overhang 及四邊各 1 px 安全邊，不是 pixel-tight 邊界。
-`x/y` 是該框左上角，SDK 依每張影像限制位置，使完整文字框留在影像內。
-某組文字框比影像大時，只暫停疊該組；擷取及另一組繼續。設定、尺寸或格式改變後
-重新判斷，可容納時恢復，不縮字、截字或換行。
-
-量測失敗時可寫入的尺寸 output 歸零。無效參數、文字、字號、字型或組別回傳
-`GVFG_EINVAL`；channel 未 open 或要求顯示未設定的組別回傳 `GVFG_ESTATE`；
-其他初始化、量測或資源失敗回傳 `GVFG_EIO`。設定成功不表示已取得的 frame 會被修改。
-SDK 不跨 `gvfg_destroy()` 保留設定；viewer 自行保存兩組設定及 visibility，於重新 Start 時還原。
-
-這次是 breaking API 更新：客戶須使用同一版本的 header、import library 與 DLL 重新編譯。
-
-SDK 不自動選擇畫面角落，`x/y` 由 caller 指定。`srcroot` Viewer 中 OSD 1 預設
-`(32, 32)`、OSD 2 預設右下角屬於 APP 設定，不是 SDK 提供的持續角落錨定。
-
-### 2.27 OSD 呼叫範例
-
-以下 C++ 範例假設 `handle` 的 `channel` 已 open。先選擇清單中的實際字型，
-立即複製名稱，再使用相同設定量測與繪製；每一步都檢查回傳值。
-
-```cpp
-#include <gvfg_capture.h>
-#include <string>
-
-gvfg_status_t configure_osd(gvfg_handle handle, int channel)
-{
-    gvfg_osd_font_list_t fonts{};
-    auto status = gvfg_get_osd_fonts(&fonts);
-    if (status != GVFG_OK) return status;
-    if (fonts.count == 0) return GVFG_EINVAL;
-    const std::string family(fonts.names[0]);
-
-    gvfg_channel_osd_config_t first{};
-    first.text = "CAMERA 01";
-    first.font_family = family.c_str();
-    first.font_size_px = 48;
-    first.color_rgb = 0xffffff;
-    first.x = 32;
-    first.y = 32;
-```
-
-量測只使用文字、字型與大小；不需要額外開啟裝置。
-
-```cpp
-    uint32_t width = 0, height = 0;
-    status = gvfg_measure_osd_text(&first, &width, &height);
-    if (status != GVFG_OK) return status;
-    status = gvfg_set_channel_osd(handle, channel, 0, &first);
-    if (status != GVFG_OK) return status;
-
-    auto second = first;
-    second.text = "ROOM 02";
-    second.font_size_px = 32;
-    second.color_rgb = 0xffff00;
-    second.y = 120;
-    return gvfg_set_channel_osd(handle, channel, 1, &second);
-}
-```
-
-Set 返回前已複製字串，函式內的 `family` 可正常離開作用域。兩次 Set 各自生效；
-若第二次失敗，第一組仍保持成功設定。下列是之後對第二組的三個獨立操作範例，
-並非必須連續執行的初始化步驟；每個結果仍須檢查。
-
-```cpp
-auto status = gvfg_set_channel_osd_visible(handle, channel, 1, 0); // Hide
-if (status != GVFG_OK) return status;
-status = gvfg_set_channel_osd_visible(handle, channel, 1, 1);      // Show
-if (status != GVFG_OK) return status;
-status = gvfg_clear_channel_osd(handle, channel, 1);               // Clear
-if (status != GVFG_OK) return status;
-```
+完整呼叫流程與程式範例見
+[使用手冊：OSD 呼叫範例](../GVFG_CUSTOMER_API.md#osd-呼叫範例)。
 
 ## 3. Playback 使用的影像型別
 
@@ -852,7 +747,7 @@ if (status != GVFG_OK) return status;
 | ------------------ | ------------------------------------ |
 | `present_fps`      | 最近五秒成功 Present 的速率                   |
 | `presented_frames` | 成功 Present 的累積 frame 數               |
-| `skipped_presents` | 底層 Preview 的 Present busy、submit busy 與 queue age 等略過累積；不含所有 core 提前退休 |
+| `skipped_presents` | 預覽端略過呈現的累積數；不是 Capture 或錄影掉格總數 |
 
 `gvfg_preview_delivery_stats_t`：以下 counter 從 create 或前一次 shutdown 開始累積；
 configure 與 clear 不會重設。`presented` 表示 DXGI 接受 Present，不代表已實際 scanout。
@@ -861,7 +756,7 @@ configure 與 clear 不會重設。`presented` 表示 DXGI 接受 Present，不�
 | ------------------- | ---------------------------------------------- |
 | `submitted`         | Preview 接收到並納入 delivery 統計的 render request 數   |
 | `presented`         | 已被 DXGI Present 接受的 frame 數                    |
-| `replaced`          | 在 50 ms age limit 後被捨棄的 queued frame 數         |
+| `replaced`          | 預覽端因資料過時而捨棄的待播影格數         |
 | `busy`              | 遇到 upload slot busy 或 Present busy 的 request 數 |
 | `failed`            | 已提交但後續處理失敗的 frame 數                            |
 | `cancelled`         | Shutdown 等流程取消的 frame 數                        |
@@ -909,7 +804,7 @@ MinGW 使用 `libgvfg_playback.dll.a`。
 
 狀態碼為 OK、EINVAL、ESTATE、EOUTPUT、EQUEUE_FULL、EDISCONTINUITY、EAUDIO；
 queue 壓力會自動降級並略過過期資料，不要求 caller 因此停止擷取。
-正常同步時 External／Audio master 會退休過期預覽影格；GPU busy 也可略過，真正 GPU 失敗才回報 EOUTPUT。
+預覽可能略過過時影格；成功提交不保證每張影像都實際顯示。
 音訊及獨立錄影不受此預覽策略影響。
 submit 返回後 caller 可立即釋放 SDK frame；present_image 則須保留資料到函式返回。
 控制操作（含 present_image）須由 caller 序列化；可由獨立影音 producer 併行 submit。
@@ -934,7 +829,7 @@ start 會複製設定；只接受停止狀態的 handle，不會代替 caller �
 | `preroll_ms` | 100 | 1～1000 ms；啟用串流需要的初始／重新緩衝覆蓋範圍 |
 | `max_video_frames` | 32 | 1～600，待播影像張數上限；純音訊仍須填合法值 |
 | `max_audio_ms` | 1000 | 不小於 preroll_ms，且不超過 10000；包括共用 queue 與輸出端待播量 |
-| `max_video_bytes` | 256 MiB | 必須大於 0；包括目前 worker 處理中的 CPU 影像副本 |
+| `max_video_bytes` | 256 MiB | 必須大於 0；包括待播與正在處理的影像 |
 
 External／Audio master 的預覽允許過期退休與 GPU-busy 略過，不是逐幀無損輸出。
 Video master 不啟用自動過期退休；有限緩衝也不保證在輸出速度不足時永久接收所有 frame。
@@ -1000,9 +895,9 @@ submit 會複製實際影像列範圍，frame ID 僅作身分／統計資訊，�
 | `submit_audio(p, pcm, bytes, ts)` | 已 start 且啟用音訊；成功返回前完成複製 |
 | `present_image(p, image)` | 停止狀態且有 HWND；同步等待工作完成，資料須有效到返回；GPU busy 不等於實體顯示成功 |
 | `set_volume(p, gain)` | finite 0.0～2.0；可先設定再 start，0 是靜音而不是停音訊 |
-| `reset_timeline(p)` | stop、清畫面、若原本 active 則用原 config start；未建立呈現表面（swapchain）的空畫面視為清除成功；會取消舊 queue，真正的清畫面或重啟失敗仍回報錯誤 |
-| `stop(p)` | 可重複呼叫；join 共用 worker、銷毀音訊輸出並清 queue；保留 Preview 物件供後續重用 |
-| `destroy(p)` | NULL 安全；stop 後銷毀 Preview 與 handle |
+| `reset_timeline(p)` | 取消舊待播資料並重設時間軸；保留 config，若原本在播放則恢復播放。須檢查回傳值 |
+| `stop(p)` | 停止播放並取消待播資料；可重複呼叫 |
+| `destroy(p)` | NULL 安全；停止播放並釋放 handle |
 | `get_preview_info(p, info)` | 回傳影像資訊；尚未建立 Preview 時為零值 |
 | `get_preview_stats(p, stats)` | 回傳呈現 FPS／計數；尚未建立 Preview 時為零值 |
 | `set_signal_connected(p, connected)` | 僅接受 0／1，預設 1。0 顯示 helper 內建圖卡、1 隱藏。可在 attach 前設定，跨 stop/start/reset/reattach 保留；與 attach/destroy 在 HWND 執行緒序列化。圖卡隨視窗縮放，detach/destroy 釋放。此 API 不查詢 Capture、不更動影格或同步、不依 FPS 判斷訊號 |

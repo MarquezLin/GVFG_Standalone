@@ -6,12 +6,15 @@
 
 1. [客戶 Capture 使用手冊](GVFG_CUSTOMER_API.md)：裝置、channel、影音 read/release 與事件。
 2. [統一 Playback 使用手冊](GVFG_PLAYBACK_API.md)：一個播放 DLL、三種模式、單張顯示與舊版遷移。
-3. [公開 API Reference](GVFG_Customer_doc/GVFG_CUSTOMER_API_REFERENCE.md)：所有 Capture API，以及 Playback config、輸入、狀態、stats、函式契約。
+3. [公開 API Reference](GVFG_Customer_doc/GVFG_CUSTOMER_API_REFERENCE.md)：Capture／Playback 型別、參數、所有權、狀態碼與限制；完整流程範例放在使用手冊。
 4. [Customer Sample README](../../Costomer_SDK_Release/GVFG_Customer_Sample/README.md)：Qt Creator／CMake 建置與 Demo 操作。
 
 不需先讀 driver、WASAPI 或 D3D 才能使用公開 API。Demo 只展示 API，不實作同步演算法。
 
 ## SDK 維護與學習
+
+客戶文件中的實作原理已移至 [study：文件分工與內部說明](../../study/notes/customer_vs_internal_docs.md)，
+兩組 OSD 的字型、mask、YUV、快取與 shader 見 [study：OSD 實作章](../../study/03_helpers_gpu/04_osd_text_to_gpu.md)。
 
 1. [物件架構](GVFG_Overview.md)：Capture／Playback 兩種 handle、內部物件及 DLL／靜態 library。
 2. [資料流與狀態](GVFG_FRAME_FLOW_AND_STATE.md)：借用 pointer、播放副本、read/release、重設與停止。

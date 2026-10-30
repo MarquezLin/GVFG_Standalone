@@ -4,8 +4,8 @@
 影像／音訊／同步播放另使用 `gvfg_playback.h`，完整流程見
 [統一影音播放使用手冊](GVFG_PLAYBACK_API.md)。Capture 與 Playback 是不同 handle 與 DLL。
 
-客戶套件不應包含 `gvfg_debug.h`、`sdk/gvfg/src/`、driver IOCTL、FPGA
-register、IRQ 或 DMA ring 實作細節。
+先依下列流程完成擷取整合；逐參數定義與完整限制見
+[API Reference](GVFG_Customer_doc/GVFG_CUSTOMER_API_REFERENCE.md)。
 
 ## 1. 套件內容
 
@@ -17,8 +17,7 @@ lib/gvfg.lib
 bin/gvfg.dll
 ```
 
-Application 只 link `gvfg.lib`。內部 Gigabyte library 已靜態連結進
-`gvfg.dll`，不需要部署 `giga_ioctl.dll` 或額外公開 private header。
+核心擷取只需連結 `gvfg.lib`，並部署相同版本的 `gvfg.dll`。
 
 選用播放（純影像、純音訊或影音）：
 
@@ -106,7 +105,7 @@ int main(void)
   Pointer 只在對應的 `gvfg_release_channel_frame()` 前有效，資料若要長期保存，必須先複製。
 - 每個 channel 同時最多持有一個 frame。尚未 release 又對同一 channel 呼叫
   `gvfg_read_channel_frame()`，會回傳 `GVFG_ESTATE`。
-- release 時傳回 read 取得的 `gvfg_frame_t`；SDK 以 `data + frame_id` 確認目前 held frame。
+- release 時傳回 read 取得的 `gvfg_frame_t`；不要自行修改 frame descriptor 的內容。
 - `gvfg_stop()` 會中止等待並使尚未 release 的 frame 失效。
 - 同一個 handle 的 lifecycle 操作應由應用程式自行序列化；不要同時 open、
   start、stop 或 destroy。
@@ -118,7 +117,7 @@ Audio 採用相同的 pull 與 ownership 模型：
   `gvfg_release_channel_audio_frame()` 前有效。
 - 同一 channel 同時只能持有一個 audio frame；未 release 再 read 會回傳
   `GVFG_ESTATE`。
-- release 時傳回 read 取得的 `gvfg_audio_frame_t`；SDK 以 `data + frame_id` 確認目前 held frame。
+- release 時傳回 read 取得的 `gvfg_audio_frame_t`；不要自行修改 frame descriptor 的內容。
 - 若播放或錄音需要在 release 後繼續使用 PCM，Application 必須先複製。
 - Capture 保有自己的交付 buffer；播放副本、queue、同步與輸出由 Playback 管理。
 - 使用 Playback 時，submit 已完成複製後即可 release，Demo 不自行實作音訊調速或同步。
@@ -136,7 +135,7 @@ Audio 採用相同的 pull 與 ownership 模型：
 | `GVFG_EINVAL`   | 參數、channel 或 frame token 無效 |
 | `GVFG_ENODEV`   | 找不到裝置或裝置無法開啟                |
 | `GVFG_ESTATE`   | 呼叫時機或 handle 狀態不正確          |
-| `GVFG_EIO`      | SDK／backend I/O、GPU 或 internal extension 失敗 |
+| `GVFG_EIO`      | 擷取、轉換或其他 I/O 失敗 |
 | `GVFG_ENOTSUP`  | 格式或功能不支援                    |
 | `GVFG_ETIMEOUT` | 等待逾時                        |
 | `GVFG_EBUSY`    | 裝置或 capture resource 正在使用中   |
@@ -148,10 +147,9 @@ Windows `FAILED()`／`SUCCEEDED()`。
 可用 `gvfg_strerror()` 取得靜態英文說明字串；呼叫端不可釋放該字串。
 
 可用 `gvfg_get_version()` 查詢目前實際載入的 `gvfg.dll` 版本。回傳值為
-靜態字串，例如 `"1.0.0"`，呼叫端不可釋放。
+靜態字串，例如 `"3.0.0"`，呼叫端不可釋放。
 需要記錄最近一次失敗的詳細原因時，可在 API 失敗後立即呼叫
-`gvfg_get_channel_last_sdk_error_detail()`。此 API 只提供不含底層 library 名稱與原始錯誤碼的
-公開診斷文字；library、driver、register 等實作資訊只保留在未隨客戶套件交付的 debug API。
+`gvfg_get_channel_last_sdk_error_detail()`。此 API 回傳可供問題回報使用的公開診斷文字。
 
 ## 5. 資料格式
 
@@ -213,7 +211,7 @@ audio API 不是 zero-copy，但上層仍使用和 video 相同的 read/release 
 - `gvfg_stop(handle)`：停止擷取；重複呼叫仍回傳成功。
 - `gvfg_destroy(handle)`：必要時先停止，再銷毀 handle。銷毀後不得再使用。
 
-Zero-copy mode 的 driver lifecycle 由 SDK 管理：open 時 enable，destroy/close 前 disable。
+Zero-copy 模式必須在 channel open 前選擇；要切換模式時，先銷毀並重新建立 session。
 每次成功 `gvfg_read_channel_frame()` 後仍須呼叫 `gvfg_release_channel_frame()`，用來結束
 公開 pointer/token lifetime；依目前 Lib 契約不送逐 frame driver release。Device open 後
 不可直接切換；應 destroy session、重新 create、設定模式後再 open。
@@ -226,58 +224,83 @@ Zero-copy mode 的 driver lifecycle 由 SDK 管理：open 時 enable，destroy/c
 
 ### SDK OSD
 
-每個已 open 的 channel 支援兩組獨立 OSD，`osd_index` 為 `0` 或 `1`；
-重疊時第 `1` 組蓋在第 `0` 組上。後續 `gvfg_read_channel_frame()` 交付含 OSD 的
-YUY2／Y210 frame，使用後照常 release。
+每個已 open 的 channel 可設定兩組 OSD，`osd_index` 為 `0`、`1`；重疊時第 `1` 組在上方。
+OSD 會加入後續取得的 YUY2／Y210 frame，preview、snapshot 或錄影是否顯示 OSD，
+取決於它們是否使用這份 frame。
 
-- `gvfg_get_osd_fonts(&list)`：重新檢查 Windows 已安裝字型，取得當前可用家族名稱。
-  不需要 handle、callback 或客戶端 free。`list.count` 是數量，`list.names[i]` 是 UTF-8 名稱。
-  清單由 SDK 管理，指標有效到下一次呼叫此函式（包含失敗呼叫）或 DLL 卸載為止；
-  填入 UI 或長期保存時自行複製。呼叫及讀取借用清單須由 caller 序列化。
-- `gvfg_measure_osd_text(&config, &width, &height)`：使用設定中的文字、字型與大小量測；
-  忽略位置與顏色，不需要開啟裝置。
-- `gvfg_set_channel_osd(handle, channel, osd_index, &config)`：設定並顯示一組 OSD。
-  函式返回前同步複製文字與字型名稱；設定失敗保留該組原設定。
-- `gvfg_set_channel_osd_visible(handle, channel, osd_index, visible)`：`0` 隱藏、`1` 顯示。
-  保留設定、YUV 字圖、Mask 與 GPU 資源；單純 Hide／Show 不重新產生字圖。
-  影像尺寸或格式改變仍可能更新資源。尚未設定或已清除的組別不能直接 Show。
-- `gvfg_clear_channel_osd(handle, channel, osd_index)`：停用該組並清除設定與字圖快取；
-  後續須重新 Set 才能顯示，不影響另一組。
+1. 呼叫 `gvfg_get_osd_fonts(&list)`，取得可用字型，將選到的 UTF-8 名稱複製保存。
+   客戶可先在 Windows 安裝新字型，再重新取得清單。SDK 管理清單，不需 callback 或 free；
+   指標有效到下一次清單查詢或 DLL 卸載，查詢與讀取清單須由 caller 序列化。
+2. 填寫 `gvfg_channel_osd_config_t`：文字、`font_family`、大小、顏色與 `x/y`。
+   `text` 是 NUL 結尾的 1–32 個可列印 ASCII 字元，不接受中文或換行；
+   字型名稱是 NUL 結尾的 UTF-8 字串，不是檔案路徑。字號必須大於 0。
+3. 用 `gvfg_measure_osd_text(&config, &width, &height)` 量測，再呼叫
+   `gvfg_set_channel_osd(handle, channel, osd_index, &config)` 設定並顯示該組。
+   Set 返回前已複製字串，caller 不必持續保存原設定字串。
+4. 暫時不顯示時，呼叫 `gvfg_set_channel_osd_visible(..., 0)`；恢復使用 `1`。
+   Hide／Show 保留該組設定；`gvfg_clear_channel_osd()` 才清除該組，之後須重新 Set。
 
-`gvfg_channel_osd_config_t` 沒有 `struct_size` 或 `text_length`，欄位順序為：
+`x/y` 是量測文字框左上角；位置會限制在影像內。文字框本身放不下時，該組暫停顯示，
+另一組與擷取繼續；文字或影像尺寸調整後可恢復。不自動縮字、截字或換行。
+無效字型／文字／組別回傳 `GVFG_EINVAL`；尚未設定的組別不能直接 Show。
+SDK handle 銷毀後，應用程式需自行保存並重設所需的 OSD 設定。
 
-```c
-const char *text;        /* NUL 結尾，1–32 個可列印 ASCII 字元 */
-const char *font_family; /* NUL 結尾的 UTF-8 字型家族名稱，不是檔案路徑 */
-uint32_t font_size_px;   /* 大於 0 */
-uint32_t color_rgb;      /* 0x00RRGGBB */
-int32_t x;
-int32_t y;
+完整欄位、字級定義、回傳值與限制見
+[API Reference：OSD](GVFG_Customer_doc/GVFG_CUSTOMER_API_REFERENCE.md#226-osd-字型設定顯示隱藏與清除)。
+
+### OSD 呼叫範例
+
+以下 C++ 範例假設 `handle` 的 `channel` 已 open。先選擇清單中的實際字型，
+立即複製名稱，再使用相同設定量測與繪製；每一步都檢查回傳值。
+
+```cpp
+#include <gvfg_capture.h>
+#include <string>
+
+gvfg_status_t configure_osd(gvfg_handle handle, int channel)
+{
+    gvfg_osd_font_list_t fonts{};
+    auto status = gvfg_get_osd_fonts(&fonts);
+    if (status != GVFG_OK) return status;
+    if (fonts.count == 0) return GVFG_EINVAL;
+    const std::string family(fonts.names[0]);
+
+    gvfg_channel_osd_config_t first{};
+    first.text = "CAMERA 01";
+    first.font_family = family.c_str();
+    first.font_size_px = 48;
+    first.color_rgb = 0xffffff;
+    first.x = 32;
+    first.y = 32;
+
+    // Measurement uses text, font and size; it does not open a device.
+    uint32_t width = 0, height = 0;
+    status = gvfg_measure_osd_text(&first, &width, &height);
+    if (status != GVFG_OK) return status;
+    status = gvfg_set_channel_osd(handle, channel, 0, &first);
+    if (status != GVFG_OK) return status;
+
+    auto second = first;
+    second.text = "ROOM 02";
+    second.font_size_px = 32;
+    second.color_rgb = 0xffff00;
+    second.y = 120;
+    return gvfg_set_channel_osd(handle, channel, 1, &second);
+}
 ```
 
-客戶先在 Windows 安裝字型，再重新取得清單，將選到的名稱放入 `font_family`。
-只下載但未安裝的字型不會自動列入。字型名稱可為 UTF-8，但 OSD 文字仍只接受
-ASCII `0x20`–`0x7e`，不接受中文或換行。清單中的字型不保證含有所有語言的字元。
-不存在的字型或無效 UTF-8 名稱回傳 `GVFG_EINVAL`，不靜默改用 Arial。
+Set 返回前已複製字串，函式內的 `family` 可正常離開作用域。兩次 Set 各自生效；
+若第二次失敗，第一組仍保持成功設定。下列是之後對第二組的三個獨立操作範例，
+並非必須連續執行的初始化步驟；每個結果仍須檢查。
 
-字型為 normal weight/style/stretch。字級傳給 DirectWrite 的 em 大小，繪製目標固定
-96 DPI，因此數值可對應影像像素；不是 Word 的 pt，也不是字形實際墨色高度。
-SDK 沒有 viewer 的 512 px UI 上限。顏色轉為 BT.709 limited range，由 GPU 混合。
-
-量測框包含排版空白、glyph overhang 及四邊各 1 px 安全邊，不是 pixel-tight 邊界。
-`x/y` 是該框左上角，SDK 依每張影像限制位置，使完整文字框留在影像內。
-某組文字框比影像大時，只暫停疊該組；擷取及另一組繼續。設定、尺寸或格式改變後
-重新判斷，可容納時恢復，不縮字、截字或換行。
-
-量測失敗時可寫入的尺寸 output 歸零。無效參數、文字、字號、字型或組別回傳
-`GVFG_EINVAL`；channel 未 open 或要求顯示未設定的組別回傳 `GVFG_ESTATE`；
-其他初始化、量測或資源失敗回傳 `GVFG_EIO`。設定成功不表示已取得的 frame 會被修改。
-SDK 不跨 `gvfg_destroy()` 保留設定；viewer 自行保存兩組設定及 visibility，於重新 Start 時還原。
-
-這次是 breaking API 更新：客戶須使用同一版本的 header、import library 與 DLL 重新編譯。
-
-SDK 本身不提供固定角落的預設位置；呼叫端明確傳入 `x/y`。`srcroot` Viewer 的
-OSD 1 預設 `(32, 32)`、OSD 2 預設右下角屬於 APP 行為，不是 SDK 自動錨定規則。
+```cpp
+auto status = gvfg_set_channel_osd_visible(handle, channel, 1, 0); // Hide
+if (status != GVFG_OK) return status;
+status = gvfg_set_channel_osd_visible(handle, channel, 1, 1);      // Show
+if (status != GVFG_OK) return status;
+status = gvfg_clear_channel_osd(handle, channel, 1);               // Clear
+if (status != GVFG_OK) return status;
+```
 
 ### SDK 3.0.0 介面遷移
 
@@ -285,8 +308,7 @@ OSD 1 預設 `(32, 32)`、OSD 2 預設右下角屬於 APP 行為，不是 SDK �
 - `gvfg_channel_osd_config_t` 改用 NUL 結尾字串、移除 `text_length`，新增 `font_family`；
   量測函式改收同一份設定，沒有舊版相容入口。
 - 公開 Playback 移除 `gvfg_playback_stats_t` 與 `gvfg_playback_get_stats()`。
-  仍可查詢公開 preview／delivery 統計；詳細核心診斷改為私有的 Debug-only 介面，
-  不屬於客戶 API，也不提供 Release 匯出或穩定 ABI。
+  改用目前公開的 preview／delivery 統計介面；舊查詢不再提供相容入口。
 - 字型清單不需要 capture handle。先選擇實際已安裝的字型，再量測／設定 OSD，
   並檢查每次 API 回傳值。單一組別的 Set 不提供兩組一起更新的交易保證。
 
@@ -355,6 +377,40 @@ plane；使用 BT.709 limited range。
 - `gvfg_gpu_convert_to_bgra8()`
 - `gvfg_gpu_convert_to_rgb10a2()`
 - `gvfg_gpu_convert_to_nv12()`
+
+### GPU 轉換範例
+
+例如，要建立一個與輸入 frame 同尺寸的 BGRA8 destination：
+以下片段放在回傳 `gvfg_status_t` 的函式內，使用 `<limits.h>`、`<stdint.h>`、`<stdlib.h>`；
+`source` 必須有效，且尚未 release。
+
+```c
+if (source.width <= 0 || source.height <= 0 || source.width > INT_MAX / 4)
+    return GVFG_EINVAL;
+const int row_bytes = source.width * 4;
+const uint64_t buffer_size = (uint64_t)row_bytes * (uint64_t)source.height;
+if (buffer_size > SIZE_MAX)
+    return GVFG_EINVAL;
+void *pixels = malloc((size_t)buffer_size);
+if (!pixels)
+    return GVFG_EIO;
+
+gvfg_gpu_output_buffer_t output = {0};
+output.data = pixels;
+output.data_size = buffer_size;
+output.row_bytes = row_bytes;
+output.pixel_format = GVFG_GPU_OUTPUT_BGRA8;
+
+gvfg_status_t status = gvfg_gpu_convert_to_buffer(&source, &output);
+if (status == GVFG_OK) {
+    /* 在這裡使用 pixels。 */
+}
+free(pixels);
+return status;
+```
+
+配置前須確認尺寸乘法不會 overflow，並檢查 `malloc()` 是否成功。
+不論 conversion 成功或失敗，呼叫端都需在不再使用輸出時釋放自行配置的 `pixels`。
 
 ## 8. 播放 API
 
