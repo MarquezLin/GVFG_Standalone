@@ -224,6 +224,15 @@ extern "C"
         const char *const *names; /* SDK-owned UTF-8 family names; do not modify/free. */
     } gvfg_osd_font_list_t;
 
+    typedef struct gvfg_osd_bitmap_t
+    {
+        const uint8_t *data; /* SDK-owned; do not modify/free. See gvfg_render_osd_bgra(). */
+        uint64_t data_size;  /* stride * height bytes. */
+        uint32_t width;
+        uint32_t height;
+        uint32_t stride;     /* Byte distance between rows; width * 4. */
+    } gvfg_osd_bitmap_t;
+
 #define GVFG_OSD_SLOT_COUNT 2u
 #define GVFG_OSD_MAX_TEXT_CHARACTERS 32u
 
@@ -387,6 +396,21 @@ extern "C"
         GVFG_PARAM_IN const gvfg_channel_osd_config_t *config,
         GVFG_PARAM_OUT uint32_t *out_width,
         GVFG_PARAM_OUT uint32_t *out_height);
+
+    /* Render one standalone text bitmap; no device, channel or Start needed.
+     * Same text/font/size limits as measure; ignores x/y. Auto-sized conservative
+     * text box, top-down, left-to-right B,G,R,A bytes with PREMULTIPLIED alpha.
+     * Transparent background; anti-aliased edges retain partial alpha.
+     * Snapshot expires at the next call to this function on the SAME thread
+     * (including failure), thread exit, or DLL unload. Copy before rendering a
+     * second OSD or handing data to another thread/asynchronous FPGA transfer.
+     * Other OSD APIs do not invalidate it. out_bitmap is empty on failure.
+     * Invalid/missing font/input or unsupported dimensions: GVFG_EINVAL;
+     * allocation/render failure: GVFG_EIO. No caller-side free is needed.
+     */
+    GVFG_API gvfg_status_t gvfg_render_osd_bgra(
+        GVFG_PARAM_IN const gvfg_channel_osd_config_t *config,
+        GVFG_PARAM_OUT gvfg_osd_bitmap_t *out_bitmap);
 
     /* Set and show slot 0 or 1 on an opened channel. Strings are copied before
      * return; slot 1 is blended over slot 0. Applies to subsequent YUY2/Y210

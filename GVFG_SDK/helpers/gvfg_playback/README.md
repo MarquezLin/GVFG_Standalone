@@ -147,7 +147,8 @@ stop/reset 取消 queue，不是無損 drain。reset 沿用舊 config，音訊�
 呼叫端先停止／join read producers、release token，再停止 Playback 與 Capture。
 
 詳細統計位於私有 `src/playback_debug.h`，不安裝到客戶套件。核心保留診斷計數與同步狀態。
-僅 Debug DLL 匯出 `gvfg_playback_debug_get_stats()`；內部工具須定義
+詳細 Preview delivery 計數型別位於私有 `../gvfg_preview/src/preview_delivery_stats.h`。
+僅 Debug DLL 匯出 `gvfg_playback_debug_get_stats()` 與 `gvfg_playback_debug_get_delivery_stats()`；內部工具須定義
 `GVFG_INTERNAL_DIAGNOSTICS=1` 並使用同一版私有標頭與 MSVC Debug 匯入庫。
 診斷結構不提供穩定 ABI 或舊大小相容；Release DLL 不匯出診斷查詢。
 config 仍要求目前完整的 struct_size。

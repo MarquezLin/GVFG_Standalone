@@ -1,7 +1,8 @@
 #pragma once
 
 /* Private static backend; not part of the customer API. */
-#include "gvfg_preview.h"
+#include "gvfg_playback.h"
+#include "preview_delivery_stats.h"
 
 #ifdef __cplusplus
 extern "C" {

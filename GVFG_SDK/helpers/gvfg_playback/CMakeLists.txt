@@ -14,8 +14,6 @@ set_target_properties(gvfg_playback PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC O
 target_include_directories(gvfg_playback
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/../gvfg_preview/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/../gvfg_audio_playback/include
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}/../gvfg_audio_playback/src
@@ -42,10 +40,8 @@ endif()
 install(TARGETS gvfg_playback
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-# Backend headers supply the frame/format/stat types used by the public API.
+# The unified public header contains all playback types and declarations.
 install(FILES include/gvfg_playback.h
-    ../gvfg_audio_playback/include/gvfg_audio_playback.h
-    ../gvfg_preview/include/gvfg_preview.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 # This README describes private internals. Customer guides are installed by
 # the SDK root with the same relative layout as docs/.

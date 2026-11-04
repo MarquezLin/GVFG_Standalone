@@ -1,5 +1,5 @@
 add_library(gvfg_preview STATIC
-    include/gvfg_preview.h
+    src/preview_delivery_stats.h
     src/preview_output_internal.h
     ../../sdk/gvfg/src/gpu/d3d_conversion_pipeline.cpp
     ../../sdk/gvfg/src/gpu/d3d_conversion_pipeline.h
@@ -13,9 +13,8 @@ set_target_properties(gvfg_preview PROPERTIES
 )
 
 target_include_directories(gvfg_preview
-    PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../gvfg_playback/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}/../../sdk/gvfg/src/gpu
 )

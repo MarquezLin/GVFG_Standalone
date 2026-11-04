@@ -606,11 +606,13 @@ gvfg_playback_status_t gvfg_playback_get_preview_stats(gvfg_playback p, gvfg_pre
     *s = {}; return !p->preview || gvfg_preview_get_stats(p->preview, s) == GVFG_PREVIEW_OK ? GVFG_PLAYBACK_OK : GVFG_PLAYBACK_EOUTPUT;
 }
 
-gvfg_playback_status_t gvfg_playback_get_delivery_stats(gvfg_playback p, gvfg_preview_delivery_stats_t *s) {
+#if GVFG_INTERNAL_DIAGNOSTICS
+gvfg_playback_status_t gvfg_playback_debug_get_delivery_stats(gvfg_playback p, gvfg_preview_delivery_stats_t *s) {
     if (!p || !s) return GVFG_PLAYBACK_EINVAL;
     std::lock_guard<std::mutex> lock(p->mutex);
     *s = {}; return !p->preview || gvfg_preview_get_delivery_stats(p->preview, s) == GVFG_PREVIEW_OK ? GVFG_PLAYBACK_OK : GVFG_PLAYBACK_EOUTPUT;
 }
+#endif
 const char *gvfg_playback_strerror(gvfg_playback_status_t s) {
     switch (s) {
     case GVFG_PLAYBACK_OK: return "ok";

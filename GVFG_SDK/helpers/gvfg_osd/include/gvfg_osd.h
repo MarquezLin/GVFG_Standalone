@@ -86,6 +86,14 @@ gvfg_osd_status_t gvfg_osd_render(
     const gvfg_osd_config_t *config,
     const gvfg_osd_output_t *output);
 
+/* Caller-owned, top-down BGRA8888 with premultiplied alpha. Ignores pixel_format.
+ * Unlike YUV output, width may be odd. No RGB/YUV conversion is performed.
+ */
+gvfg_osd_status_t gvfg_osd_render_bgra(
+    gvfg_osd_handle handle,
+    const gvfg_osd_config_t *config,
+    void *data, uint64_t data_size, uint32_t stride);
+
 const char *gvfg_osd_strerror(
     gvfg_osd_status_t status);
 

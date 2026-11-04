@@ -3,6 +3,7 @@
 /* Internal playback diagnostics. Do not install or ship this header.
  * The query is exported only by Debug builds. No stable diagnostic ABI. */
 #include "gvfg_playback.h"
+#include "../../gvfg_preview/src/preview_delivery_stats.h"
 
 typedef struct {
     int running;
@@ -32,6 +33,8 @@ extern "C" {
 #endif
 GVFG_PLAYBACK_API gvfg_playback_status_t gvfg_playback_debug_get_stats(
     gvfg_playback p, gvfg_playback_debug_stats_t *stats);
+GVFG_PLAYBACK_API gvfg_playback_status_t gvfg_playback_debug_get_delivery_stats(
+    gvfg_playback p, gvfg_preview_delivery_stats_t *stats);
 #ifdef __cplusplus
 }
 #endif

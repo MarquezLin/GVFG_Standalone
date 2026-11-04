@@ -15,5 +15,4 @@ EXPORTS
     gvfg_playback_destroy
     gvfg_playback_get_preview_info
     gvfg_playback_get_preview_stats
-    gvfg_playback_get_delivery_stats
     gvfg_playback_strerror

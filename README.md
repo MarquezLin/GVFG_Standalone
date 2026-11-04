@@ -53,8 +53,6 @@ Demo 從 [獨立專案目錄](../Costomer_SDK_Release/GVFG_Customer_Sample/READM
 ```text
 include/gvfg_capture.h
 include/gvfg_playback.h
-include/gvfg_preview.h
-include/gvfg_audio_playback.h
 bin/gvfg.dll
 bin/gvfg_playback.dll
 lib/gvfg.lib
