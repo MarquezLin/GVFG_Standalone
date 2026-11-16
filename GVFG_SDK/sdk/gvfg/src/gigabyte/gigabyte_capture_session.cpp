@@ -452,14 +452,13 @@ namespace gvfg::internal
         const gvfg_status_t openStatus = ensure_vendor_channel_open();
         if (openStatus != GVFG_OK)
             return openStatus;
-#ifndef NDEBUG
-        if (events_.hVideoFormatChangedEvent &&
-            WaitForSingleObject(events_.hVideoFormatChangedEvent, 0) == WAIT_OBJECT_0)
-            OutputDebugStringA("[GVFG] Received VIDEO_FORMAT_CHANGED (before start reset)\n");
-#endif
-        const gvfg_status_t resetStatus = from_vendor(GvfgResetEvents(&events_), "GvfgResetEvents");
-        if (resetStatus != GVFG_OK)
-            return resetStatus;
+        // Clear stale frame notifications without consuming format or input events.
+        for (HANDLE frameEvent : {events_.hVideoFrameInEvent, events_.hVideoExtraFrame,
+                                  events_.hAudioFrameInEvent, events_.hAudioExtraFrame})
+        {
+            if (frameEvent && !ResetEvent(frameEvent))
+                return reject(GVFG_EIO, "Capture frame event reset failed");
+        }
         configured_ = true;
         return GVFG_OK;
     }
