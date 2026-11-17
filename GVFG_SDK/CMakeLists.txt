@@ -3,7 +3,9 @@ cmake_minimum_required(VERSION 3.16)
 project(gvfg_sdk LANGUAGES CXX)
 
 # Version policy: breaking public API changes bump MAJOR; features bump MINOR; fixes bump PATCH.
-set(GVFG_SDK_VERSION "3.0.0")
+set(GVFG_SDK_VERSION "3.1.0")
+
+option(GVFG_ENABLE_INTERNAL_DIAGNOSTICS "Enable SDK diagnostics in non-Debug builds" OFF)
 
 option(GVFG_EXPERIMENTAL_ZERO_COPY_OSD_INPLACE
     "UNSAFE local experiment: write OSD into driver zero-copy buffers" OFF)

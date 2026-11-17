@@ -1,6 +1,6 @@
 # GVFG 客戶 API 使用手冊
 
-本文件說明 SDK 3.0.0 的公開擷取介面 `gvfg_capture.h`。
+本文件說明 SDK 3.1.0 的公開擷取介面 `gvfg_capture.h`。
 影像／音訊／同步播放另使用 `gvfg_playback.h`，完整流程見
 [統一影音播放使用手冊](GVFG_PLAYBACK_API.md)。Capture 與 Playback 是不同 handle 與 DLL。
 
@@ -145,7 +145,7 @@ Windows `FAILED()`／`SUCCEEDED()`。
 可用 `gvfg_strerror()` 取得靜態英文說明字串；呼叫端不可釋放該字串。
 
 可用 `gvfg_get_version()` 查詢目前實際載入的 `gvfg.dll` 版本。回傳值為
-靜態字串，例如 `"3.0.0"`，呼叫端不可釋放。
+靜態字串，例如 `"3.1.0"`，呼叫端不可釋放。
 需要記錄最近一次失敗的詳細原因時，可在 API 失敗後立即呼叫
 `gvfg_get_channel_last_sdk_error_detail()`。此 API 回傳可供問題回報使用的公開診斷文字。
 

@@ -50,6 +50,9 @@ namespace gvfg::internal
         void get_cached_signal_status(gvfg_signal_status_t &out) const;
         gvfg_status_t get_device_capabilities(gvfg_debug_device_capabilities_t &out);
         gvfg_status_t get_sdi_info(gvfg_sdi_info_t &out);
+        gvfg_status_t get_hdmi_info(gvfg_hdmi_info_t &out);
+        gvfg_status_t get_chip_info(gvfg_chip_info_t &out);
+        gvfg_status_t set_user_led(bool on);
         gvfg_status_t get_audio_format(GigabyteAudioInfo &out);
         gvfg_status_t set_event_callback(GigabyteEventCallback callback, void *user);
         gvfg_status_t configure_stream();

@@ -163,7 +163,10 @@ try {
     if ((Get-Item -LiteralPath $temporaryPdf).Length -lt 10000) {
         throw 'The generated PDF is unexpectedly small.'
     }
-    Copy-Item -LiteralPath $temporaryPdf -Destination $OutputPdf -Force
+    $bundledPython = Join-Path $env:USERPROFILE '.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe'
+    $python = if (Test-Path -LiteralPath $bundledPython) { $bundledPython } else { (Get-Command python.exe -ErrorAction Stop).Source }
+    & $python (Join-Path $scriptDir 'build_api_reference_pdf.py') --add-bookmarks $htmlPath $temporaryPdf $OutputPdf
+    if ($LASTEXITCODE -ne 0) { throw 'PDF bookmark generation failed (requires Python and pypdf).' }
     Write-Host "PDF created: $OutputPdf" -ForegroundColor Green
 } finally {
     if (Test-Path -LiteralPath $temporaryRoot) {

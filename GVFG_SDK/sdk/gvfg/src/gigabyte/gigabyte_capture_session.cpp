@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cinttypes>
+#include <cstdio>
 
 namespace
 {
@@ -12,9 +14,48 @@ namespace
     constexpr uint32_t kFourccY210 = GVFG_MAKEFOURCC('Y', '2', '1', '0');
     constexpr DWORD kVideoFormatChangeTimeoutMs = 1000;
     constexpr DWORD kVideoFormatSettleMs = 500;
-    // Temporary bring-up workaround: HDMI VideoSignalLock is not implemented
-    // by the current driver/FPGA. Set false once HDMI lock reporting is ready.
-    constexpr bool kBypassHdmiSignalLock = true;
+
+    const char *hdmi_color_format_name(uint32_t code)
+    {
+        switch (code)
+        {
+        case GVFG_HDMI_CF_RGB: return "RGB";
+        case GVFG_HDMI_CF_YUV_422: return "YUV 4:2:2";
+        case GVFG_HDMI_CF_YUV_444: return "YUV 4:4:4";
+        case GVFG_HDMI_CF_YUV_420: return "YUV 4:2:0";
+        default: return "Unknown";
+        }
+    }
+
+    const char *hdmi_color_space_name(uint32_t code)
+    {
+        switch (code)
+        {
+        case GVFG_HDMI_CS_DEFAULT_RGB: return "Default RGB";
+        case GVFG_HDMI_CS_RGB: return "RGB";
+        case GVFG_HDMI_CS_YUV_601: return "YUV 601";
+        case GVFG_HDMI_CS_YUV_709: return "YUV 709";
+        case GVFG_HDMI_CS_YCC_601: return "YCC 601";
+        case GVFG_HDMI_CS_YCC_709: return "YCC 709";
+        case GVFG_HDMI_CS_SYCC_601: return "sYCC 601";
+        case GVFG_HDMI_CS_ADOBE_YCC_601: return "Adobe YCC 601";
+        case GVFG_HDMI_CS_ADOBE_RGB: return "Adobe RGB";
+        case GVFG_HDMI_CS_BT2020_YCC: return "BT.2020 YCC";
+        case GVFG_HDMI_CS_BT2020_RGB: return "BT.2020 RGB";
+        case GVFG_HDMI_CS_AUTO: return "Auto";
+        case GVFG_HDMI_CS_LIM_RGB: return "RGB (Limited)";
+        case GVFG_HDMI_CS_LIM_YUV_601: return "YUV 601 (Limited)";
+        case GVFG_HDMI_CS_LIM_YUV_709: return "YUV 709 (Limited)";
+        case GVFG_HDMI_CS_LIM_YCC_601: return "YCC 601 (Limited)";
+        case GVFG_HDMI_CS_LIM_YCC_709: return "YCC 709 (Limited)";
+        case GVFG_HDMI_CS_LIM_SYCC_601: return "sYCC 601 (Limited)";
+        case GVFG_HDMI_CS_LIM_ADOBE_YCC_601: return "Adobe YCC 601 (Limited)";
+        case GVFG_HDMI_CS_LIM_ADOBE_RGB: return "Adobe RGB (Limited)";
+        case GVFG_HDMI_CS_LIM_BT2020_YCC: return "BT.2020 YCC (Limited)";
+        case GVFG_HDMI_CS_LIM_BT2020_RGB: return "BT.2020 RGB (Limited)";
+        default: return "Unknown";
+        }
+    }
 
     uint64_t monotonic_ns()
     {
@@ -268,12 +309,7 @@ namespace gvfg::internal
         if (status != GVFG_OK)
             return status;
         gvfg_signal_status_t signal{};
-        // Apply the HDMI workaround here so Start, frame reads and SDK clients
-        // use the same effective signal state. SDI still uses the reported lock.
-        // With bypass enabled, HDMI connected does not prove physical signal lock.
-        const bool bypassLock = kBypassHdmiSignalLock &&
-                                info.VideoInterface == GVFG_VIDEO_INTERFACE_HDMI;
-        signal.connected = (bypassLock || info.VideoSignalLock != 0) ? 1 : 0;
+        signal.connected = info.VideoSignalLock != 0 ? 1 : 0;
         signal.channel = channel_;
         signal.width = info.Width;
         signal.height = info.Height;
@@ -360,6 +396,72 @@ namespace gvfg::internal
         out.video_channel_count = info.NumVideoChn;
         out.has_audio = info.HasAudio ? 1 : 0;
         return GVFG_OK;
+    }
+
+    gvfg_status_t GigabyteCaptureSession::get_hdmi_info(gvfg_hdmi_info_t &out)
+    {
+        const gvfg_status_t openStatus = ensure_vendor_channel_open();
+        if (openStatus != GVFG_OK)
+            return openStatus;
+
+        GVFG_HDMI_VIDEO_INPUT_INFO info{};
+        {
+            std::lock_guard<std::mutex> captureLock(capture_mutex_);
+            const gvfg_status_t status = from_vendor(
+                GvfgGetHdmiVideoInputInfo(context_, channel_, &info), "GvfgGetHdmiVideoInputInfo");
+            if (status != GVFG_OK)
+                return status;
+        }
+
+        char debugMessage[256];
+        std::snprintf(debugMessage, sizeof(debugMessage),
+                      "[GVFG] GvfgGetHdmiVideoInputInfo CH%" PRIu32
+                      " | VideoSignalLock=%" PRIu32 " | %" PRIu32 "x%" PRIu32
+                      " @ %" PRIu32 " fps | ColorFormat=0x%08" PRIX32
+                      " | ColorSpace=0x%08" PRIX32 " | BitsPerPixel=%" PRIu32 "\n",
+                      static_cast<uint32_t>(channel_), static_cast<uint32_t>(info.VideoSignalLock),
+                      static_cast<uint32_t>(info.Width), static_cast<uint32_t>(info.Height),
+                      static_cast<uint32_t>(info.Fps), static_cast<uint32_t>(info.ColorFormat),
+                      static_cast<uint32_t>(info.ColorSpace), static_cast<uint32_t>(info.BitsPerPixel));
+        OutputDebugStringA(debugMessage);
+
+        out.connected = info.VideoSignalLock != 0;
+        out.width = info.Width;
+        out.height = info.Height;
+        out.fps = info.Fps;
+        out.color_format = info.ColorFormat;
+        out.color_space = info.ColorSpace;
+        out.bit_depth = info.BitsPerPixel;
+        std::snprintf(out.fps_name, sizeof(out.fps_name), "%" PRIu32, out.fps);
+        strncpy_s(out.color_format_name, hdmi_color_format_name(out.color_format), _TRUNCATE);
+        strncpy_s(out.color_space_name, hdmi_color_space_name(out.color_space), _TRUNCATE);
+        return GVFG_OK;
+    }
+
+    gvfg_status_t GigabyteCaptureSession::get_chip_info(gvfg_chip_info_t &out)
+    {
+        const gvfg_status_t openStatus = ensure_vendor_channel_open();
+        if (openStatus != GVFG_OK)
+            return openStatus;
+
+        GVFG_CHIP_INFO info{};
+        std::lock_guard<std::mutex> captureLock(capture_mutex_);
+        const gvfg_status_t status = from_vendor(GvfgGetChipInfo(context_, &info), "GvfgGetChipInfo");
+        if (status == GVFG_OK)
+        {
+            out.version_date = info.VerDate;
+            out.version_time = info.VerTime;
+        }
+        return status;
+    }
+
+    gvfg_status_t GigabyteCaptureSession::set_user_led(bool on)
+    {
+        const gvfg_status_t openStatus = ensure_vendor_channel_open();
+        if (openStatus != GVFG_OK)
+            return openStatus;
+        std::lock_guard<std::mutex> captureLock(capture_mutex_);
+        return from_vendor(GvfgSetLed(context_, on ? 1u : 0u), "GvfgSetLed");
     }
 
     gvfg_status_t GigabyteCaptureSession::get_sdi_info(gvfg_sdi_info_t &out)

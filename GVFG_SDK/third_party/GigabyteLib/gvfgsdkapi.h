@@ -42,6 +42,49 @@ extern "C" {
     
 typedef struct _GVFG_CONTEXT GVFG_CONTEXT, *PGVFG_CONTEXT;
 
+
+// HDMI Video color format
+    
+typedef enum 
+{ 
+    GVFG_HDMI_CS_DEFAULT_RGB       = (0<<6)+0,         // 0x00 */
+    GVFG_HDMI_CS_RGB               = (2<<6)+0,         // 0x80 */
+    GVFG_HDMI_CS_YUV_601           = (1<<6)+1,         // 0x41 */
+    GVFG_HDMI_CS_YUV_709           = (1<<6)+2,         // 0x42 */
+    GVFG_HDMI_CS_YCC_601           = (1<<6)+3+(0<<2),  // 0x43 */
+    GVFG_HDMI_CS_YCC_709           = (1<<6)+3+(1<<2),  // 0x47 */
+    GVFG_HDMI_CS_SYCC_601          = (1<<6)+3+(2<<2),  // 0x4B */
+    GVFG_HDMI_CS_ADOBE_YCC_601     = (1<<6)+3+(3<<2),  // 0x4F */
+    GVFG_HDMI_CS_ADOBE_RGB         = (1<<6)+3+(4<<2),  // 0x53 */
+    GVFG_HDMI_CS_BT2020_YCC        = (1<<6)+3+(5<<2),  // 0x57 */
+    GVFG_HDMI_CS_BT2020_RGB        = (1<<6)+3+(6<<2),  // 0x5B */
+    GVFG_HDMI_CS_LIM_RGB           = (1<<6)+0,         // 0x40 */
+    GVFG_HDMI_CS_LIM_YUV_601       = (0<<6)+1,         // 0x01 */
+    GVFG_HDMI_CS_LIM_YUV_709       = (0<<6)+2,         // 0x02 */
+    GVFG_HDMI_CS_LIM_YCC_601       = (0<<6)+3+(0<<2),  // 0x03 */
+    GVFG_HDMI_CS_LIM_YCC_709       = (0<<6)+3+(1<<2),  // 0x07 */
+    GVFG_HDMI_CS_LIM_SYCC_601      = (0<<6)+3+(2<<2),  // 0x0B */
+    GVFG_HDMI_CS_LIM_ADOBE_YCC_601 = (0<<6)+3+(3<<2),  // 0x0F */
+    GVFG_HDMI_CS_LIM_ADOBE_RGB     = (0<<6)+3+(4<<2),  // 0x13 */
+    GVFG_HDMI_CS_LIM_BT2020_YCC    = (0<<6)+3+(5<<2),  // 0x17 */
+    GVFG_HDMI_CS_LIM_BT2020_RGB    = (0<<6)+3+(6<<2),  // 0x1B */
+    GVFG_HDMI_CS_AUTO = 255
+       
+} GVFG_HDMI_VIDEO_CS;
+
+// HDMI Video color space
+    
+typedef enum 
+{ 
+     GVFG_HDMI_CF_RGB = 0,                   
+     GVFG_HDMI_CF_YUV_422 = 1, 
+     GVFG_HDMI_CF_YUV_444 = 2, 
+     GVFG_HDMI_CF_YUV_420 = 3, 
+     GVFG_HDMI_CF_INVALID = 15
+     
+} GVFG_HDMI_VIDEO_CF;
+
+
     
 // SDK API return code. 
     
@@ -100,6 +143,21 @@ typedef enum GVFG_HRESULT {
     ((ULONG)(UCHAR)(ch3) << 24))
 
 
+/* GvfgGetChipInfo(...) parameter.
+ *
+ * Chip version information
+ */
+    
+typedef struct _GVFG_CHIP_INFO {
+    
+    // Data are in hex
+    
+    UINT32     VerDate;             
+    UINT32     VerTime;
+    
+} GVFG_CHIP_INFO, *PGVFG_CHIP_INFO;
+
+    
 /* GvfgGetDevInfo(...) parameter.
  *
  * Device information
@@ -270,6 +328,21 @@ typedef struct _GVFG_SDI_VIDEO_INFO_STR {
 
 
 
+typedef struct _GVFG_HDMI_VIDEO_INPUT_INFO {
+
+    UINT32 VideoSignalLock;               // 0: signal is not locked.
+                                          // 1: signal is locked.
+    
+    UINT32 Width;                         // pixels
+    UINT32 Height;                        // pixels
+    UINT32 Fps;                          
+    
+    UINT32 ColorFormat;                  // GVFG_HDMI_VIDEO_CF;
+    UINT32 ColorSpace;                   // GVFG_HDMI_VIDEO_CS 
+    UINT32 BitsPerPixel;                 // Color Depth: 8, 10, 12
+    
+} GVFG_HDMI_VIDEO_INPUT_INFO, *PGVFG_HDMI_VIDEO_INPUT_INFO;
+
 /*********************************************************************
  * FUNCTION: Create events notify handles.
  * PURPOSE:  Driver uses these handles to notify user active events. 
@@ -355,6 +428,26 @@ GVFG_SDK_API GVFG_HRESULT GvfgOpenDev(GVFG_PARAM_IN  HANDLE hDev,
  *********************************************************************/
 GVFG_SDK_API GVFG_HRESULT GvfgCloseDev(GVFG_PARAM_IN PGVFG_CONTEXT *pCxt);
 
+
+
+/*********************************************************************
+ * FUNCTION: Get Gigabyte chip information.
+ *
+ *
+ * PURPOSE:  Get the chip's version in timestamp format
+ * 
+ * PARAMS:   pCxt - Gigabyte device context.
+ *                  Device context created by the GvfgOpenDev(...).
+ *
+ *           pChipInfo - Chip information. 
+ * 
+ * RETURNS:  GVFG_HRESULT_OK: success.
+ *           other:           failure.
+ *
+ *********************************************************************/
+GVFG_SDK_API GVFG_HRESULT GvfgGetChipInfo(GVFG_PARAM_IN  PGVFG_CONTEXT pCxt,
+                                          GVFG_PARAM_OUT PGVFG_CHIP_INFO pChipInfo);
+    
     
 /*********************************************************************
  * FUNCTION: Get Gigabyte device information.
@@ -736,7 +829,54 @@ GVFG_SDK_API GVFG_HRESULT GvfgSetVideoColorDepth(GVFG_PARAM_IN PGVFG_CONTEXT pCx
                                                  GVFG_PARAM_IN ULONG videoChn,
                                                  GVFG_PARAM_IN ULONG colorDepth);    
 
-    
+
+
+
+
+/*********************************************************************
+ * FUNCTION: Get HDMI video interface information.
+ *
+ *
+ * PURPOSE:  This is the video input information, decoding from the HDMI payload stream. 
+ * 
+ * PARAMS:   pCxt - Gigabyte device context.
+ *                  Device context created by the GvfgOpenDev(...)
+ *
+ *           videoChn - video channel index.
+ *
+ *           pHdmiInfo - HDMI video input information. 
+ *
+ * 
+ * RETURNS:  GVFG_HRESULT_OK: success.
+ *           other:           failure.
+ *
+ *********************************************************************/
+GVFG_SDK_API GVFG_HRESULT GvfgGetHdmiVideoInputInfo(GVFG_PARAM_IN  PGVFG_CONTEXT pCxt,
+                                                    GVFG_PARAM_IN  ULONG videoChn,
+                                                    GVFG_PARAM_OUT PGVFG_HDMI_VIDEO_INPUT_INFO pHdmiInfo);
+
+
+
+
+
+/*********************************************************************
+ * FUNCTION: Set user LED ON/OFF
+ *
+ *
+ * PURPOSE:  This is a LED for user to control.
+ * 
+ * PARAMS:   pCxt - Gigabyte device context.
+ *                  Device context created by the GvfgOpenDev(...)
+ *
+ *           On   - 1: Led on, 0: LED off
+ *
+ * 
+ * RETURNS:  GVFG_HRESULT_OK: success.
+ *           other:           failure.
+ *
+ *********************************************************************/
+GVFG_SDK_API GVFG_HRESULT GvfgSetLed(GVFG_PARAM_IN  PGVFG_CONTEXT pCxt, GVFG_PARAM_IN ULONG On);
+
 
 #ifdef __cplusplus
 }

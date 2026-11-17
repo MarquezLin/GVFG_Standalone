@@ -3,10 +3,9 @@
 This directory contains the supervisor-provided static MSVC library used by the
 GVFG backend.
 
-- Upstream version macro: `GVFG_SDK_VER 1.0.2`
+- Upstream version macro: `GVFG_SDK_VER 1.0.4`
 - Library: `GvfgSdk.lib`
-- SHA-256: `EC9577D4BE76861E44DFDD3B537DF2A57CCDA5A5F1B14E0BAAC92213E796A743`
-- Original source: `ex_demo/GigabyteLib/vfg100_0914_b`
+- SHA-256: `0BE490FB11C4509716B1281F4EE6E5D5793FB6938C432D2A5619088F26F720BF`
 
 `GvfgSdk.lib` is linked into `gvfg.dll`; it is not distributed as a separate
 customer runtime dependency. The supplied package did not contain source,

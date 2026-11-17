@@ -170,6 +170,9 @@ GVFG_DEBUG_API gvfg_status_t gvfg_debug_get_channel_backend_stats(
     GVFG_PARAM_IN int channel_index,
     GVFG_PARAM_OUT gvfg_debug_backend_stats_t *out_stats);
 
+/* Set the board's user LED. At least one channel must be open. */
+GVFG_DEBUG_API gvfg_status_t gvfg_debug_set_user_led(gvfg_handle handle, int on);
+
 /* Query device capabilities for internal diagnostics. At least one channel
  * must already be open on handle. */
 GVFG_DEBUG_API gvfg_status_t gvfg_debug_get_device_capabilities(

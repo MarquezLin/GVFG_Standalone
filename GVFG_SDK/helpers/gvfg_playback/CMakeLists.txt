@@ -20,7 +20,7 @@ target_include_directories(gvfg_playback
         ${CMAKE_CURRENT_SOURCE_DIR}/../gvfg_preview/src
 )
 target_compile_definitions(gvfg_playback PRIVATE GVFG_PLAYBACK_BUILD
-  GVFG_INTERNAL_DIAGNOSTICS=$<IF:$<CONFIG:Debug>,1,0>)
+  GVFG_INTERNAL_DIAGNOSTICS=$<OR:$<CONFIG:Debug>,$<BOOL:${GVFG_ENABLE_INTERNAL_DIAGNOSTICS}>>)
 target_link_libraries(gvfg_playback PRIVATE gvfg_audio_playback gvfg_preview user32 gdi32 comctl32)
 if(MSVC)
   target_compile_options(gvfg_playback PRIVATE /utf-8 /EHsc)

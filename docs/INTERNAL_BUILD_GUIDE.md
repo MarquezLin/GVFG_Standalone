@@ -1,6 +1,6 @@
 # GVFG SDK 與 Demo 建置說明
 
-SDK version 由 `GVFG_SDK/CMakeLists.txt` 決定，目前為 3.0.0。
+SDK version 由 `GVFG_SDK/CMakeLists.txt` 決定，目前為 3.1.0。
 
 修改共用類別的成員配置或公開 API 後，先完整重建 SDK，再清理並重建使用它的 APP。
 連結成功不代表 object 使用相同的類別大小；標頭相依追蹤失效時，舊 object 可能造成
