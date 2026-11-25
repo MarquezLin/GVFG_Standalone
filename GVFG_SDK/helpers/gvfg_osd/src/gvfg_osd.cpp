@@ -1,4 +1,4 @@
-#include "gvfg_osd.h"
+#include "gvfg_osd_core.h"
 
 #include <d2d1.h>
 #include <dwrite.h>

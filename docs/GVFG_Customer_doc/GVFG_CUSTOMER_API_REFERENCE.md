@@ -254,6 +254,8 @@ typedef struct gvfg_handle_t *gvfg_handle;
 
 ### 1.20 `gvfg_channel_osd_config_t` 與 `gvfg_osd_font_list_t`
 
+使用 OSD 時請包含 `gvfg_osd.h`，連結 `gvfg_osd.lib`（MinGW 使用 `libgvfg_osd.dll.a`），並隨應用程式部署同一次 SDK 建置的 `gvfg_osd.dll` 和 `gvfg.dll`。一般擷取只需連結 `gvfg.dll` 對應的 import library。
+
 ```c
 typedef struct gvfg_channel_osd_config_t {
     const char *text;

@@ -183,6 +183,7 @@ namespace gvfg::internal
         if (channel_open_ && context_)
             GvfgCloseVideoChn(context_, channel_);
         channel_open_ = false;
+        driver_stream_running_ = false;
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
             video_info_valid_ = false;
@@ -263,14 +264,23 @@ namespace gvfg::internal
         if (openStatus != GVFG_OK)
             return openStatus;
 
-        gvfg_pixel_format_t requestedFormat = GVFG_PIXFMT_UNKNOWN;
+        const gvfg_status_t readStatus = refresh_video_info();
+        if (readStatus != GVFG_OK)
+            return readStatus;
+
+        gvfg_pixel_format_t previousFormat = GVFG_PIXFMT_UNKNOWN;
+        bool signalConnected = false;
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
-            requestedFormat = requested_video_format_;
+            previousFormat = requested_video_format_;
+            signalConnected = cached_signal_.connected != 0;
+            if (signalConnected && cached_signal_.pixel_format == format)
+            {
+                requested_video_format_ = format;
+                format_change_pending_ = false;
+                return GVFG_OK;
+            }
         }
-
-        if (requestedFormat == format)
-            return GVFG_OK;
 
         if (!events_.hVideoFormatChangedEvent)
             return reject(GVFG_EIO, "Capture backend did not provide a video-format event");
@@ -286,14 +296,31 @@ namespace gvfg::internal
                                      : GVFG_VIDEO_COLOR_DEPTH_8_BITS;
         const gvfg_status_t status = from_vendor(
             GvfgSetVideoColorDepth(context_, channel_, colorDepth), "GvfgSetVideoColorDepth");
-        if (status == GVFG_OK)
+        if (status != GVFG_OK)
+            return status;
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
             requested_video_format_ = format;
             format_change_pending_ = true;
             video_info_valid_ = false;
         }
-        return status;
+        // Without a locked input, verify the accepted request at start.
+        if (!signalConnected)
+            return GVFG_OK;
+
+        gvfg_signal_status_t signal{};
+        const gvfg_status_t verifyStatus = get_signal_status(signal, true);
+        if (verifyStatus == GVFG_OK && signal.connected)
+            return GVFG_OK;
+
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            requested_video_format_ = previousFormat;
+            format_change_pending_ = false;
+        }
+        if (verifyStatus != GVFG_OK)
+            return verifyStatus;
+        return reject(GVFG_ETIMEOUT, "Input signal lost while verifying capture video format");
     }
 
     gvfg_status_t GigabyteCaptureSession::refresh_video_info()
@@ -325,7 +352,8 @@ namespace gvfg::internal
         return GVFG_OK;
     }
 
-    gvfg_status_t GigabyteCaptureSession::get_signal_status(gvfg_signal_status_t &out)
+    gvfg_status_t GigabyteCaptureSession::get_signal_status(gvfg_signal_status_t &out,
+                                                           bool verifyRequestedFormat)
     {
         const gvfg_status_t openStatus = ensure_vendor_channel_open();
         if (openStatus != GVFG_OK)
@@ -352,33 +380,30 @@ namespace gvfg::internal
                 return reject(GVFG_EIO, "Capture video-format event wait failed");
             if (wait == WAIT_OBJECT_0)
                 Sleep(kVideoFormatSettleMs);
-
-            // Setting the already-active color depth does not necessarily emit a
-            // format-change event.  Query once after the wait and accept the
-            // request when the hardware is already reporting the requested format.
-            const gvfg_status_t status = refresh_video_info();
-            if (status != GVFG_OK)
-                return status;
-
-            bool formatMatches = false;
-            {
-                std::lock_guard<std::mutex> lock(state_mutex_);
-                format_change_pending_ = false;
-                formatMatches = cached_signal_.pixel_format == requestedFormat;
-                out = cached_signal_;
-            }
-            if (!formatMatches)
-                return reject(GVFG_ETIMEOUT,
-                              "Capture video format did not match the requested format");
-            return GVFG_OK;
         }
 
+        // The already-active color depth may not emit an event. Read the
+        // hardware status even when the event wait times out.
         const gvfg_status_t status = refresh_video_info();
         if (status != GVFG_OK)
             return status;
 
-        std::lock_guard<std::mutex> lock(state_mutex_);
-        out = cached_signal_;
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            if (formatChangePending && requested_video_format_ == requestedFormat)
+                format_change_pending_ = false;
+            out = cached_signal_;
+        }
+        if ((formatChangePending || verifyRequestedFormat) && out.connected &&
+            requestedFormat != GVFG_PIXFMT_UNKNOWN && out.pixel_format != requestedFormat)
+        {
+            char message[128]{};
+            std::snprintf(message, sizeof(message),
+                          "Capture channel %d expected %s, hardware reports %s",
+                          static_cast<int>(channel_), gvfg_pixel_format_name(requestedFormat),
+                          gvfg_pixel_format_name(static_cast<gvfg_pixel_format_t>(out.pixel_format)));
+            return reject(GVFG_ETIMEOUT, message);
+        }
         return GVFG_OK;
     }
 
@@ -406,7 +431,7 @@ namespace gvfg::internal
 
         GVFG_HDMI_VIDEO_INPUT_INFO info{};
         {
-            std::lock_guard<std::mutex> captureLock(capture_mutex_);
+            std::lock_guard<std::mutex> inputInfoLock(input_info_mutex_);
             const gvfg_status_t status = from_vendor(
                 GvfgGetHdmiVideoInputInfo(context_, channel_, &info), "GvfgGetHdmiVideoInputInfo");
             if (status != GVFG_OK)
@@ -435,6 +460,49 @@ namespace gvfg::internal
         std::snprintf(out.fps_name, sizeof(out.fps_name), "%" PRIu32, out.fps);
         strncpy_s(out.color_format_name, hdmi_color_format_name(out.color_format), _TRUNCATE);
         strncpy_s(out.color_space_name, hdmi_color_space_name(out.color_space), _TRUNCATE);
+        return GVFG_OK;
+    }
+
+    gvfg_status_t GigabyteCaptureSession::get_hdmi_audio_info(gvfg_hdmi_audio_info_t &out)
+    {
+        const gvfg_status_t openStatus = ensure_vendor_channel_open();
+        if (openStatus != GVFG_OK)
+            return openStatus;
+
+        GVFG_HDMI_AUDIO_INPUT_INFO info{};
+        {
+            std::lock_guard<std::mutex> inputInfoLock(input_info_mutex_);
+            const gvfg_status_t status = from_vendor(
+                GvfgGetHdmiAudioInputInfo(context_, channel_, &info), "GvfgGetHdmiAudioInputInfo");
+            if (status != GVFG_OK)
+                return status;
+        }
+
+        out.connected = info.AudioSignalLock != 0;
+        out.sample_frequency = info.SamplesPerSec;
+        out.bits_per_sample = info.BitsPerSample;
+        out.channels = info.Channels;
+        out.format = info.Format;
+        if (!out.connected)
+            return GVFG_OK;
+
+        // Indexed by GVFG_HDMI_AUDIO_SAMPLE_FREQ and GVFG_HDMI_AUDIO_FORMAT.
+        constexpr const char *frequencies[] = {
+            "32 kHz", "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz", "176.4 kHz",
+            "192 kHz", "HBR", "From stream"
+        };
+        constexpr const char *formats[] = {
+            "Unknown", "Linear PCM", "AC-3", "MPEG-1", "MP3", "MPEG-2", "AAC", "DTS",
+            "ATRAC", "One Bit Audio", "Dolby Digital", "DTS-HD", "MAT", "DST", "WMA Pro"
+        };
+        const char *frequency = out.sample_frequency < sizeof(frequencies) / sizeof(frequencies[0])
+                                    ? frequencies[out.sample_frequency] : "Unknown";
+        const char *format = out.format < sizeof(formats) / sizeof(formats[0])
+                                 ? formats[out.format] : "Unknown";
+        if (out.format == GVFG_HDMI_AUD_FMT_COMPRESSED_AUDIO)
+            format = "Compressed Audio";
+        strncpy_s(out.sample_frequency_name, frequency, _TRUNCATE);
+        strncpy_s(out.format_name, format, _TRUNCATE);
         return GVFG_OK;
     }
 
@@ -469,9 +537,20 @@ namespace gvfg::internal
         const gvfg_status_t openStatus = ensure_vendor_channel_open();
         if (openStatus != GVFG_OK)
             return openStatus;
+        std::lock_guard<std::mutex> inputInfoLock(input_info_mutex_);
         GVFG_SDI_VIDEO_INFO info{};
-        gvfg_status_t status = from_vendor(
-            GvfgGetSdiVideoInputInfo(context_, channel_, &info), "GvfgGetSdiVideoInputInfo");
+        const GVFG_HRESULT result = GvfgGetSdiVideoInputInfo(context_, channel_, &info);
+        char debugMessage[256];
+        std::snprintf(debugMessage, sizeof(debugMessage),
+                      "[GVFG] GvfgGetSdiVideoInputInfo CH%" PRIu32
+                      " returned 0x%08" PRIX32 " | VideoSignalLock=%" PRIu32
+                      " | ErrorCount=%" PRIu32 "\n",
+                      static_cast<uint32_t>(channel_), static_cast<uint32_t>(result),
+                      static_cast<uint32_t>(info.VideoSignalLock),
+                      static_cast<uint32_t>(info.ErrorCount));
+        OutputDebugStringA(debugMessage);
+
+        gvfg_status_t status = from_vendor(result, "GvfgGetSdiVideoInputInfo");
         if (status != GVFG_OK)
             return status;
         GVFG_SDI_VIDEO_INFO_STR text{};
@@ -505,12 +584,7 @@ namespace gvfg::internal
         const gvfg_status_t openStatus = ensure_vendor_channel_open();
         if (openStatus != GVFG_OK)
             return openStatus;
-        bool refresh = false;
-        {
-            std::lock_guard<std::mutex> lock(state_mutex_);
-            refresh = !audio_info_valid_;
-        }
-        if (refresh)
+        if (!running_)
         {
             const gvfg_status_t status = refresh_audio_info();
             if (status != GVFG_OK)
@@ -518,6 +592,10 @@ namespace gvfg::internal
         }
         std::lock_guard<std::mutex> lock(state_mutex_);
         out = {};
+        if (recovery_pending_)
+            return GVFG_ETIMEOUT;
+        if (!audio_info_valid_)
+            return audio_info_status_;
         out.sample_rate = audio_info_.SamplesPerSec;
         out.channels = audio_info_.Channels;
         out.bits_per_sample = audio_info_.BitsPerSample;
@@ -528,14 +606,19 @@ namespace gvfg::internal
     gvfg_status_t GigabyteCaptureSession::refresh_audio_info()
     {
         GVFG_AUDIO_INFO info{};
+        std::lock_guard<std::mutex> captureLock(capture_mutex_);
         const gvfg_status_t status = from_vendor(
             GvfgGetAudioInfo(context_, channel_, &info), "GvfgGetAudioInfo");
-        if (status != GVFG_OK)
-            return status;
         std::lock_guard<std::mutex> lock(state_mutex_);
-        audio_info_ = info;
-        audio_info_valid_ = true;
-        return GVFG_OK;
+        audio_info_ = {};
+        audio_info_status_ = status;
+        audio_info_valid_ = status == GVFG_OK && info.cbBufSize && info.SamplesPerSec &&
+                            info.Channels && info.BitsPerSample;
+        if (audio_info_valid_)
+            audio_info_ = info;
+        else if (status == GVFG_OK)
+            audio_info_status_ = reject(GVFG_ETIMEOUT, "Capture audio format is unavailable");
+        return audio_info_status_;
     }
 
     gvfg_status_t GigabyteCaptureSession::set_event_callback(
@@ -554,14 +637,20 @@ namespace gvfg::internal
         const gvfg_status_t openStatus = ensure_vendor_channel_open();
         if (openStatus != GVFG_OK)
             return openStatus;
-        // Clear stale frame notifications without consuming format or input events.
+        const gvfg_status_t status = reset_frame_events();
+        configured_ = status == GVFG_OK;
+        return status;
+    }
+
+    gvfg_status_t GigabyteCaptureSession::reset_frame_events()
+    {
+        // Preserve format and input events for the monitor.
         for (HANDLE frameEvent : {events_.hVideoFrameInEvent, events_.hVideoExtraFrame,
                                   events_.hAudioFrameInEvent, events_.hAudioExtraFrame})
         {
             if (frameEvent && !ResetEvent(frameEvent))
                 return reject(GVFG_EIO, "Capture frame event reset failed");
         }
-        configured_ = true;
         return GVFG_OK;
     }
 
@@ -580,6 +669,7 @@ namespace gvfg::internal
                                                  "GvfgStartCapture");
         if (status != GVFG_OK)
             return status;
+        driver_stream_running_ = true;
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
             frame_held_ = false;
@@ -613,12 +703,14 @@ namespace gvfg::internal
         if (wasRunning && channel_open_ && context_)
         {
             std::lock_guard<std::mutex> captureLock(capture_mutex_);
-            const gvfg_status_t stopStatus = from_vendor(GvfgStopCapture(context_, channel_),
-                                                         "GvfgStopCapture");
+            const gvfg_status_t stopStatus = driver_stream_running_
+                ? from_vendor(GvfgStopCapture(context_, channel_), "GvfgStopCapture")
+                : GVFG_OK;
             if (result == GVFG_OK)
                 result = stopStatus;
             if (stopStatus == GVFG_OK)
             {
+                driver_stream_running_ = false;
 #ifndef NDEBUG
                 if (events_.hVideoFormatChangedEvent &&
                     WaitForSingleObject(events_.hVideoFormatChangedEvent, 0) == WAIT_OBJECT_0)
@@ -641,10 +733,14 @@ namespace gvfg::internal
             *acquisitionBeginNs = 0;
         if (!running_ || !context_)
             return reject(GVFG_ESTATE, "Capture frame read rejected: stream is not running");
+        uint64_t generation = 0;
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
+            generation = signal_generation_;
             if (frame_held_)
                 return reject(GVFG_ESTATE, "Capture frame read rejected: previous frame is held");
+            if (!recovery_pending_ && !video_info_valid_ && video_info_status_ != GVFG_ETIMEOUT)
+                return video_info_status_;
         }
 
         std::array<HANDLE, 4> handles{stop_event_, recovery_event_,
@@ -674,19 +770,23 @@ namespace gvfg::internal
                 ++extra_video_event_wakes_;
         }
 
+        std::lock_guard<std::mutex> captureLock(capture_mutex_);
         gvfg_signal_status_t signal{};
+        size_t bytes = 0;
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
+            if (!running_)
+                return GVFG_ESTATE;
+            if (recovery_pending_ || generation != signal_generation_)
+                return GVFG_ETIMEOUT;
+            if (!video_info_valid_)
+                return video_info_status_;
             signal = cached_signal_;
+            bytes = video_info_.cbBufSize;
         }
         if (!signal.connected || signal.width == 0 || signal.height == 0)
             return GVFG_ETIMEOUT;
 
-        size_t bytes = 0;
-        {
-            std::lock_guard<std::mutex> lock(state_mutex_);
-            bytes = video_info_.cbBufSize;
-        }
         const void *data = nullptr;
         void *zeroCopyData = nullptr;
         gvfg_status_t status = GVFG_OK;
@@ -694,11 +794,8 @@ namespace gvfg::internal
         {
             void *buffer = nullptr;
             const auto begin = std::chrono::steady_clock::now();
-            {
-                std::lock_guard<std::mutex> captureLock(capture_mutex_);
-                status = from_vendor(GvfgGetVideoFrameZeroCopy(context_, channel_, &buffer),
-                                     "GvfgGetVideoFrameZeroCopy");
-            }
+            status = from_vendor(GvfgGetVideoFrameZeroCopy(context_, channel_, &buffer),
+                                 "GvfgGetVideoFrameZeroCopy");
             const auto end = std::chrono::steady_clock::now();
             record_get_frame_timing(std::chrono::duration<double, std::micro>(end - begin).count());
             data = buffer;
@@ -709,12 +806,9 @@ namespace gvfg::internal
             if (copy_buffer_.size() != bytes)
                 copy_buffer_.assign(bytes, 0);
             const auto begin = std::chrono::steady_clock::now();
-            {
-                std::lock_guard<std::mutex> captureLock(capture_mutex_);
-                status = from_vendor(GvfgGetVideoFrame(context_, channel_, copy_buffer_.data(),
-                                                       static_cast<ULONG>(copy_buffer_.size())),
-                                     "GvfgGetVideoFrame");
-            }
+            status = from_vendor(GvfgGetVideoFrame(context_, channel_, copy_buffer_.data(),
+                                                   static_cast<ULONG>(copy_buffer_.size())),
+                                 "GvfgGetVideoFrame");
             const auto end = std::chrono::steady_clock::now();
             record_get_frame_timing(std::chrono::duration<double, std::micro>(end - begin).count());
             data = copy_buffer_.data();
@@ -750,20 +844,6 @@ namespace gvfg::internal
         return copy_buffer_.data();
     }
 
-    uint8_t *GigabyteCaptureSession::experimental_zero_copy_frame_data(const gvfg_frame_t &frame)
-    {
-#ifdef GVFG_EXPERIMENTAL_ZERO_COPY_OSD_INPLACE
-        std::lock_guard<std::mutex> lock(state_mutex_);
-        if (!zero_copy_enabled_ || !frame_held_ || !held_zero_copy_data_ ||
-            frame.data != held_zero_copy_data_ || frame.data_size != held_zero_copy_bytes_)
-            return nullptr;
-        return static_cast<uint8_t *>(held_zero_copy_data_);
-#else
-        (void)frame;
-        return nullptr;
-#endif
-    }
-
     gvfg_status_t GigabyteCaptureSession::release_frame()
     {
         {
@@ -779,25 +859,31 @@ namespace gvfg::internal
         return GVFG_OK;
     }
 
-    void GigabyteCaptureSession::get_cached_signal_status(gvfg_signal_status_t &out) const
+    gvfg_status_t GigabyteCaptureSession::get_cached_signal_status(gvfg_signal_status_t &out) const
     {
         std::lock_guard<std::mutex> lock(state_mutex_);
+        out = {};
+        if (recovery_pending_)
+            return GVFG_ETIMEOUT;
+        if (!video_info_valid_)
+            return video_info_status_;
         out = cached_signal_;
+        return GVFG_OK;
     }
 
     gvfg_status_t GigabyteCaptureSession::wait_audio(
-        uint32_t timeoutMs, void *destination, uint32_t destinationCapacity, uint32_t &outBytes)
+        uint32_t timeoutMs, std::vector<uint8_t> &buffer, GigabyteAudioInfo &format)
     {
-        outBytes = 0;
-        if (!running_ || !audio_enabled_ || !destination)
+        format = {};
+        if (!running_ || !audio_enabled_)
             return reject(GVFG_ESTATE, "Capture audio read rejected");
-        uint32_t frameBytes = 0;
+        uint64_t generation = 0;
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
-            frameBytes = audio_info_.cbBufSize;
+            generation = signal_generation_;
+            if (!recovery_pending_ && !audio_info_valid_ && audio_info_status_ != GVFG_ETIMEOUT)
+                return audio_info_status_;
         }
-        if (frameBytes == 0 || frameBytes > destinationCapacity)
-            return reject(GVFG_EINVAL, "Capture audio destination is too small");
         if (!events_.hAudioFrameInEvent)
             return reject(GVFG_EIO, "Capture backend did not provide an audio-frame event");
 
@@ -814,22 +900,30 @@ namespace gvfg::internal
             return wait_for_recovery(timeoutMs);
         if (wait != WAIT_OBJECT_0 + 2 && wait != WAIT_OBJECT_0 + 3)
             return reject(GVFG_EIO, "Capture audio event wait failed");
+        std::lock_guard<std::mutex> captureLock(capture_mutex_);
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
+            if (!running_)
+                return GVFG_ESTATE;
+            if (recovery_pending_ || generation != signal_generation_)
+                return GVFG_ETIMEOUT;
+            if (!audio_info_valid_)
+                return audio_info_status_;
+            format.sample_rate = audio_info_.SamplesPerSec;
+            format.channels = audio_info_.Channels;
+            format.bits_per_sample = audio_info_.BitsPerSample;
+            format.frame_bytes = audio_info_.cbBufSize;
             if (wait == WAIT_OBJECT_0 + 2)
                 ++audio_event_wakes_;
             else
                 ++extra_audio_event_wakes_;
         }
-        gvfg_status_t status = GVFG_OK;
-        {
-            std::lock_guard<std::mutex> captureLock(capture_mutex_);
-            status = from_vendor(GvfgGetAudioFrame(context_, channel_, destination, frameBytes),
-                                 "GvfgGetAudioFrame");
-        }
+        buffer.resize(format.frame_bytes);
+        const gvfg_status_t status = from_vendor(
+            GvfgGetAudioFrame(context_, channel_, buffer.data(), format.frame_bytes),
+            "GvfgGetAudioFrame");
         if (status != GVFG_OK)
             return status;
-        outBytes = frameBytes;
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
             ++audio_frames_from_lib_;
@@ -880,39 +974,10 @@ namespace gvfg::internal
             const int kind = kinds[wait - WAIT_OBJECT_0];
             if (kind == 0 || !monitoring_)
                 return;
-            if (kind == 1)
-            {
-#ifndef NDEBUG
-                OutputDebugStringA("[GVFG] Received VIDEO_FORMAT_CHANGED\n");
-#endif
-                refresh_video_info();
-                emit_event(GVFG_EVENT_VIDEO_FORMAT_CHANGED);
-            }
-            else if (kind == 2)
-            {
-                refresh_video_info();
-                if (running_)
-                {
-                    recovery_status_ = GVFG_OK;
-                    recovery_pending_ = true;
-                    SetEvent(recovery_event_);
-                    recover_stream_after_plugin();
-                    // Recovery restarts the vendor stream. Refresh the geometry
-                    // again before publishing the plug-in event to clients.
-                    refresh_video_info();
-                }
-                emit_event(GVFG_EVENT_VIDEO_INPUT_PLUGIN);
-            }
-            else if (kind == 3)
-            {
-                {
-                    std::lock_guard<std::mutex> lock(state_mutex_);
-                    cached_signal_ = {};
-                    cached_signal_.channel = channel_;
-                    video_info_valid_ = false;
-                }
-                emit_event(GVFG_EVENT_VIDEO_INPUT_UNPLUG);
-            }
+            constexpr std::array<gvfg_event_type_t, 3> signalEvents{
+                GVFG_EVENT_VIDEO_FORMAT_CHANGED, GVFG_EVENT_VIDEO_INPUT_PLUGIN,
+                GVFG_EVENT_VIDEO_INPUT_UNPLUG};
+            handle_signal_event(signalEvents[static_cast<size_t>(kind - 1)]);
         }
     }
 
@@ -1042,7 +1107,100 @@ namespace gvfg::internal
         return status;
     }
 
-    gvfg_status_t GigabyteCaptureSession::recover_stream_after_plugin()
+    void GigabyteCaptureSession::handle_signal_event(gvfg_event_type_t event)
+    {
+        const bool unplugged = event == GVFG_EVENT_VIDEO_INPUT_UNPLUG;
+        GVFG_VIDEO_INFO previousVideo{};
+        GVFG_AUDIO_INFO previousAudio{};
+        bool previousVideoValid = false;
+        bool previousAudioValid = false;
+        {
+            std::lock_guard<std::mutex> captureLock(capture_mutex_);
+            std::lock_guard<std::mutex> stateLock(state_mutex_);
+            if (!running_)
+                return;
+            ++signal_generation_;
+            previousVideo = video_info_;
+            previousAudio = audio_info_;
+            previousVideoValid = video_info_valid_;
+            previousAudioValid = audio_info_valid_;
+            cached_signal_ = {};
+            cached_signal_.channel = channel_;
+            video_info_ = {};
+            audio_info_ = {};
+            video_info_valid_ = unplugged;
+            audio_info_valid_ = false;
+            video_info_status_ = GVFG_ETIMEOUT;
+            audio_info_status_ = GVFG_ETIMEOUT;
+            recovery_status_ = GVFG_OK;
+            recovery_pending_ = !unplugged;
+            if (recovery_pending_)
+                SetEvent(recovery_event_);
+        }
+
+        if (!unplugged)
+        {
+            gvfg_signal_status_t signal{};
+            gvfg_status_t status = get_signal_status(signal, true);
+            if (status == GVFG_OK && !signal.connected)
+                status = reject(GVFG_ETIMEOUT, "Input signal is not locked during capture recovery");
+
+            gvfg_status_t audioStatus = GVFG_OK;
+            if (status == GVFG_OK && audio_enabled_)
+                audioStatus = refresh_audio_info();
+
+            bool restart = event == GVFG_EVENT_VIDEO_INPUT_PLUGIN || !previousVideoValid;
+            {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                restart = restart || previousVideo.Fourcc != video_info_.Fourcc ||
+                          previousVideo.Width != video_info_.Width ||
+                          previousVideo.Height != video_info_.Height ||
+                          previousVideo.cbBufSize != video_info_.cbBufSize ||
+                          previousVideo.VideoSignalLock != video_info_.VideoSignalLock ||
+                          (audio_enabled_ && audio_info_valid_ &&
+                           (!previousAudioValid ||
+                            previousAudio.SamplesPerSec != audio_info_.SamplesPerSec ||
+                            previousAudio.Channels != audio_info_.Channels ||
+                            previousAudio.BitsPerSample != audio_info_.BitsPerSample ||
+                            previousAudio.cbBufSize != audio_info_.cbBufSize));
+            }
+
+            if (status == GVFG_OK && restart)
+            {
+                status = restart_stream_after_signal_change();
+                if (status == GVFG_OK)
+                    status = get_signal_status(signal, true);
+                if (status == GVFG_OK && !signal.connected)
+                    status = reject(GVFG_ETIMEOUT, "Input signal lost after capture restarted");
+                if (status == GVFG_OK && audio_enabled_)
+                    audioStatus = refresh_audio_info();
+            }
+
+            {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                if (status != GVFG_OK)
+                {
+                    video_info_valid_ = false;
+                    audio_info_valid_ = false;
+                    video_info_status_ = status;
+                    audio_info_status_ = status;
+                }
+                else if (audioStatus != GVFG_OK)
+                {
+                    audio_info_valid_ = false;
+                    audio_info_status_ = audioStatus;
+                }
+                recovery_status_ = status;
+                recovery_pending_ = false;
+                ResetEvent(recovery_event_);
+            }
+            recovery_cv_.notify_all();
+        }
+        if (running_)
+            emit_event(event);
+    }
+
+    gvfg_status_t GigabyteCaptureSession::restart_stream_after_signal_change()
     {
         {
             std::unique_lock<std::mutex> stateLock(state_mutex_);
@@ -1051,26 +1209,22 @@ namespace gvfg::internal
         }
 
         std::lock_guard<std::mutex> captureLock(capture_mutex_);
-        if (!recovery_pending_)
-        {
-            ResetEvent(recovery_event_);
-            return GVFG_OK;
-        }
         if (!running_)
+            return GVFG_ESTATE;
+        if (driver_stream_running_)
         {
-            recovery_pending_ = false;
-            ResetEvent(recovery_event_);
-            recovery_cv_.notify_all();
-            return GVFG_OK;
+            const gvfg_status_t stopStatus =
+                from_vendor(GvfgStopCapture(context_, channel_), "GvfgStopCapture");
+            if (stopStatus != GVFG_OK)
+                return stopStatus;
+            driver_stream_running_ = false;
         }
-
-        gvfg_status_t status = from_vendor(GvfgStopCapture(context_, channel_), "GvfgStopCapture");
-        if (status == GVFG_OK)
-            status = from_vendor(GvfgStartCapture(context_, channel_), "GvfgStartCapture");
-        recovery_status_ = status;
-        recovery_pending_ = false;
-        ResetEvent(recovery_event_);
-        recovery_cv_.notify_all();
+        const gvfg_status_t resetStatus = reset_frame_events();
+        if (resetStatus != GVFG_OK)
+            return resetStatus;
+        const gvfg_status_t status =
+            from_vendor(GvfgStartCapture(context_, channel_), "GvfgStartCapture");
+        driver_stream_running_ = status == GVFG_OK;
         return status;
     }
 

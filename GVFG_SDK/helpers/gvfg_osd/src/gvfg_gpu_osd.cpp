@@ -1,6 +1,6 @@
 #include "gvfg_gpu_osd.h"
 
-#include "gvfg_osd.h"
+#include "gvfg_osd_core.h"
 
 #include <d3d11_4.h>
 #include <d3dcompiler.h>
@@ -22,56 +22,6 @@ namespace gvfg::internal
 {
 namespace
 {
-#ifdef GVFG_EXPERIMENTAL_ZERO_COPY_OSD_INPLACE
-// Permission snapshot only: this does NOT establish exclusive DMA ownership.
-bool writableExperimentalRange(const gvfg_frame_t &source, uint64_t offset, uint64_t span,
-                               gvfg_debug_osd_page_check_t *result)
-{
-    gvfg_debug_osd_page_check_t check{};
-    const auto reject = [&](gvfg_debug_osd_page_reason_t reason) {
-        check.reason = static_cast<uint32_t>(reason);
-        if (result)
-            *result = check;
-        return false;
-    };
-    const uintptr_t base = reinterpret_cast<uintptr_t>(source.data);
-    const uintptr_t limit = (std::numeric_limits<uintptr_t>::max)();
-    if (!span || offset > source.data_size || span > source.data_size - offset ||
-        offset > limit - base || span > limit - (base + offset))
-        return reject(GVFG_DEBUG_OSD_PAGE_INVALID_RANGE);
-    uintptr_t cursor = base + static_cast<uintptr_t>(offset);
-    const uintptr_t end = cursor + static_cast<uintptr_t>(span);
-    while (cursor < end)
-    {
-        MEMORY_BASIC_INFORMATION info{};
-        const SIZE_T queried = VirtualQuery(reinterpret_cast<const void *>(cursor), &info, sizeof(info));
-        // Capture the error immediately, and only on a failed native call.
-        check.win32_error = queried == 0 ? GetLastError() : 0;
-        check.query_bytes = static_cast<uint32_t>(queried);
-        check.protect = info.Protect;
-        check.state = info.State;
-        check.type = info.Type;
-        if (queried != sizeof(info))
-            return reject(GVFG_DEBUG_OSD_PAGE_QUERY_FAILED);
-        if (info.State != MEM_COMMIT)
-            return reject(GVFG_DEBUG_OSD_PAGE_NOT_COMMITTED);
-        if (info.Protect & (PAGE_GUARD | PAGE_NOACCESS))
-            return reject(GVFG_DEBUG_OSD_PAGE_GUARD_OR_NOACCESS);
-        if ((info.Protect & 0xffu) != PAGE_READWRITE)
-            return reject(GVFG_DEBUG_OSD_PAGE_NOT_READWRITE);
-        const uintptr_t regionBase = reinterpret_cast<uintptr_t>(info.BaseAddress);
-        if (info.RegionSize > limit - regionBase)
-            return reject(GVFG_DEBUG_OSD_PAGE_INVALID_REGION);
-        const uintptr_t next = regionBase + info.RegionSize;
-        if (next <= cursor)
-            return reject(GVFG_DEBUG_OSD_PAGE_INVALID_REGION);
-        cursor = next;
-    }
-    if (result)
-        *result = {};
-    return true;
-}
-#endif
 constexpr char kOsdBlendShader[] = R"(
 Texture2D<uint4> sourceTexture : register(t0);
 Texture2D<uint4> osdTexture : register(t1);
@@ -499,20 +449,10 @@ struct GpuOsdProcessor::Impl
                           bool &applied,
                           gvfg_debug_osd_frame_timing_t *timing,
                           uint8_t *writableSource,
-                          bool experimentalZeroCopy,
-                          bool *inPlaceApplied,
-                          uint32_t *experimentFlags,
-                          gvfg_debug_osd_page_check_t *pageCheck)
+                          bool *inPlaceApplied)
     {
-        if (pageCheck)
-            *pageCheck = {};
         if (inPlaceApplied)
             *inPlaceApplied = false;
-#ifndef GVFG_EXPERIMENTAL_ZERO_COPY_OSD_INPLACE
-        if (experimentalZeroCopy)
-            return GVFG_EINVAL;
-        (void)experimentFlags;
-#endif
         using Clock = std::chrono::steady_clock;
         auto stageStart = timing ? Clock::now() : Clock::time_point{};
         const auto finishStage = [timing, &stageStart](gvfg_debug_osd_stage_t stage) {
@@ -576,19 +516,6 @@ struct GpuOsdProcessor::Impl
         if (sourceOffset64 > (std::numeric_limits<size_t>::max)())
             return GVFG_EINVAL;
         const size_t sourceOffset = static_cast<size_t>(sourceOffset64);
-#ifdef GVFG_EXPERIMENTAL_ZERO_COPY_OSD_INPLACE
-        const uint64_t writeSpan = static_cast<uint64_t>(region.height - 1u) *
-                                       source.row_stride_bytes + regionRowBytes;
-        if (experimentalZeroCopy &&
-            (!writableSource || !writableExperimentalRange(source, sourceOffset, writeSpan, pageCheck)))
-        {
-            if (!writableSource && pageCheck)
-                pageCheck->reason = GVFG_DEBUG_OSD_PAGE_NO_POINTER;
-            writableSource = nullptr;
-            if (experimentFlags)
-                *experimentFlags |= GVFG_DEBUG_OSD_EXPERIMENT_REJECTED;
-        }
-#endif
         if (!writableSource)
             destination.resize(static_cast<size_t>(rowBytes) * static_cast<size_t>(source.height));
         uint8_t *outputData = writableSource ? writableSource : destination.data();
@@ -651,16 +578,6 @@ struct GpuOsdProcessor::Impl
         }
         const size_t destinationOffset = static_cast<size_t>(region.top) * outputStride +
                                          static_cast<size_t>(region.left) * bytesPerPixel;
-#ifdef GVFG_EXPERIMENTAL_ZERO_COPY_OSD_INPLACE
-        // Recheck immediately before writing. Permissions can still change after
-        // this check; neither this nor the SDK hold prevents concurrent DMA.
-        if (experimentalZeroCopy && writableSource &&
-            !writableExperimentalRange(source, sourceOffset, writeSpan, pageCheck))
-        {
-            context->Unmap(readbackTexture.Get(), 0);
-            return GVFG_EIO;
-        }
-#endif
         for (uint32_t row = 0; row < region.height; ++row)
         {
             std::memcpy(outputData + destinationOffset + static_cast<size_t>(row) * outputStride,
@@ -674,8 +591,6 @@ struct GpuOsdProcessor::Impl
         applied = true;
         if (inPlaceApplied)
             *inPlaceApplied = writableSource != nullptr;
-        if (experimentalZeroCopy && writableSource && experimentFlags)
-            *experimentFlags |= GVFG_DEBUG_OSD_EXPERIMENT_USED;
         if (timing)
             timing->osd_applied = 1;
         return GVFG_OK;
@@ -723,15 +638,11 @@ gvfg_status_t GpuOsdProcessor::process(const gvfg_frame_t &source,
                                        bool &applied,
                                        gvfg_debug_osd_frame_timing_t *timing,
                                        uint8_t *writableSource,
-                                       bool experimentalZeroCopy,
-                                       bool *inPlaceApplied,
-                                       uint32_t *experimentFlags,
-                                       gvfg_debug_osd_page_check_t *pageCheck)
+                                       bool *inPlaceApplied)
 {
     try
     {
-        return impl_->process(source, destination, destinationStride, applied, timing, writableSource,
-                              experimentalZeroCopy, inPlaceApplied, experimentFlags, pageCheck);
+        return impl_->process(source, destination, destinationStride, applied, timing, writableSource, inPlaceApplied);
     }
     catch (...)
     {

@@ -12,7 +12,9 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <deque>
+#include <future>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <thread>
@@ -42,6 +44,8 @@ struct gvfg_playback_t {
     bool stopping = false, active = false;
     bool sync_enabled = true;
     bool audio_output_failed = false;
+    bool audio_reconnect_enabled = false;
+    uint64_t audio_retry_at = 0;
     float gain = 1.0f;
     void *hwnd = nullptr;
     SignalCard signal_card;
@@ -94,14 +98,14 @@ struct gvfg_playback_t {
         if (!has_video()) { fail(GVFG_PLAYBACK_EOUTPUT); return; }
         if (audio_output_failed) return;
         audio_output_failed = true;
+        audio_retry_at = now_ns() + 1'000'000'000;
         drop_audio();
         gvfg_audio_player_destroy(audio); audio = nullptr;
         audio_source_clock = {}; audio_timeline = {};
         first_audio = audio_end = 0;
         stats.audio_timestamp_ns = 0; stats.av_difference_ns = 0;
         stats.audio_rate_ratio = 1;
-        // Retain video packets and move off a failed audio master. Monitoring
-        // remains disabled across resets; a fresh handle may retry the device.
+        // Retain video packets and move off a failed audio master.
         degrade(now_ns());
     }
     void fail(gvfg_playback_status_t error) {
@@ -130,11 +134,46 @@ struct gvfg_playback_t {
 };
 
 void gvfg_playback_t::loop() {
+    using AudioPlayer = std::unique_ptr<gvfg_audio_player_t, decltype(&gvfg_audio_player_destroy)>;
+    std::future<AudioPlayer> audio_retry;
     uint64_t last_control = 0;
     bool started = false, preview_ready = false;
     for (;;) {
         std::unique_lock<std::mutex> lock(mutex);
         if (stopping) break;
+        if (audio_retry.valid() && audio_retry.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            auto candidate = audio_retry.get();
+            audio_retry_at = now_ns() + 1'000'000'000;
+            if (candidate && audio_output_failed) {
+                gvfg_audio_player_set_volume(candidate.get(), gain);
+                audio = candidate.release();
+                last_audio_delivery = last_audio_arrival = 0;
+                recovery_rate = {};
+                fallback_audio_primed = false;
+                audio_wait_since = stable_since = 0;
+                audio_output_failed = false;
+            }
+        }
+        if (audio_reconnect_enabled && config.mode == GVFG_PLAYBACK_AUDIO_VIDEO &&
+            audio_output_failed && !audio_retry.valid() && now_ns() >= audio_retry_at &&
+            stats.last_error == GVFG_PLAYBACK_OK) {
+            const auto format = config.audio_format;
+            try {
+                audio_retry = std::async(std::launch::async, [format] {
+                    AudioPlayer candidate(nullptr, gvfg_audio_player_destroy);
+                    try {
+                        candidate.reset(audio_output_create_managed());
+                        if (candidate && gvfg_audio_player_start(candidate.get(), &format) != GVFG_AUDIO_PLAYBACK_OK)
+                            candidate.reset();
+                    } catch (...) {
+                        candidate.reset();
+                    }
+                    return candidate;
+                });
+            } catch (...) {
+                audio_retry_at = now_ns() + 1'000'000'000;
+            }
+        }
         if (stats.last_error != GVFG_PLAYBACK_OK) {
             changed.wait_for(lock, std::chrono::milliseconds(2)); continue;
         }
@@ -553,6 +592,13 @@ gvfg_playback_status_t gvfg_playback_set_sync_enabled(gvfg_playback p, int enabl
     p->sync_enabled = enabled != 0;
     p->stable_since = 0; p->recovery_rate = {};
     if (p->active && !p->sync_enabled) p->degrade(now_ns(), false);
+    return GVFG_PLAYBACK_OK;
+}
+gvfg_playback_status_t gvfg_playback_enable_audio_reconnect(gvfg_playback p) {
+    if (!p) return GVFG_PLAYBACK_EINVAL;
+    std::lock_guard<std::mutex> lock(p->mutex);
+    if (p->active) return GVFG_PLAYBACK_ESTATE;
+    p->audio_reconnect_enabled = true;
     return GVFG_PLAYBACK_OK;
 }
 gvfg_playback_status_t gvfg_playback_stop(gvfg_playback p) {

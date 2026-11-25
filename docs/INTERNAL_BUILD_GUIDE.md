@@ -34,7 +34,8 @@ SDK 與 Demo 現在不是同一個頂層 CMake 專案。不存在 `BUILD_GVFG_SA
 
 | SDK target | 類型 | 說明 |
 |---|---|---|
-| `gvfg` | SHARED | Capture facade、vendor adapter、GPU conversion／OSD |
+| `gvfg` | SHARED | Capture facade、vendor adapter、GPU conversion |
+| `gvfg_osd` | SHARED | 文字與字型、BGRA 疊圖、GPU 通道 OSD |
 | `gvfg_playback` | SHARED | 對外播放 DLL，只匯出 Playback 函式 |
 | `gvfg_preview` | STATIC | D3D backend，私下連結進 Playback |
 | `gvfg_audio_playback` | STATIC | WASAPI backend，私下連結進 Playback |
@@ -54,7 +55,8 @@ SDK build 不需要 Qt，也不產生 Demo EXE。
 
 `GVFG_MINGW_DLLTOOL` 是 FILEPATH，可指向 dlltool 以產生客戶端 GNU 匯入庫。
 這不表示 MSVC vendor 靜態庫可直接由 MinGW 建置 SDK。
-`GVFG_EXPERIMENTAL_ZERO_COPY_OSD_INPLACE` 是現有預設 OFF 的實驗選項，不屬於客戶播放設定。
+SDK 會一併建置 `gvfg_osd.dll`。使用 OSD 的應用程式（例如 Qt Viewer）需包含 `gvfg_osd.h`、連結 OSD import library，並部署 OSD DLL。
+
 
 ## 4. Sample 的三種 SDK 來源
 

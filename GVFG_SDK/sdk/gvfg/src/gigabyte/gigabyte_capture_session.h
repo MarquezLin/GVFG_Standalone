@@ -46,10 +46,12 @@ namespace gvfg::internal
         bool zero_copy_enabled() const { return zero_copy_enabled_; }
         gvfg_status_t set_audio_enabled(bool enabled);
         gvfg_status_t set_video_format(gvfg_pixel_format_t format);
-        gvfg_status_t get_signal_status(gvfg_signal_status_t &out);
-        void get_cached_signal_status(gvfg_signal_status_t &out) const;
+        gvfg_status_t get_signal_status(gvfg_signal_status_t &out,
+                                        bool verifyRequestedFormat);
+        gvfg_status_t get_cached_signal_status(gvfg_signal_status_t &out) const;
         gvfg_status_t get_device_capabilities(gvfg_debug_device_capabilities_t &out);
         gvfg_status_t get_sdi_info(gvfg_sdi_info_t &out);
+        gvfg_status_t get_hdmi_audio_info(gvfg_hdmi_audio_info_t &out);
         gvfg_status_t get_hdmi_info(gvfg_hdmi_info_t &out);
         gvfg_status_t get_chip_info(gvfg_chip_info_t &out);
         gvfg_status_t set_user_led(bool on);
@@ -63,10 +65,8 @@ namespace gvfg::internal
         // Internal writable access only to the currently held SDK-owned copy.
         // Driver zero-copy buffers are never returned. Valid until release.
         uint8_t *writable_copy_frame_data(const gvfg_frame_t &frame);
-        // Opt-in test candidate only, not a driver write/hold guarantee.
-        uint8_t *experimental_zero_copy_frame_data(const gvfg_frame_t &frame);
-        gvfg_status_t wait_audio(uint32_t timeoutMs, void *destination,
-                                    uint32_t destinationCapacity, uint32_t &outBytes);
+        gvfg_status_t wait_audio(uint32_t timeoutMs, std::vector<uint8_t> &buffer,
+                                 GigabyteAudioInfo &format);
         gvfg_status_t release_frame();
         void fill_debug_stats(gvfg_debug_backend_stats_t &out);
         gvfg_status_t debug_read_register(uint32_t offset, uint32_t &outValue);
@@ -80,7 +80,9 @@ namespace gvfg::internal
         void stop_event_monitoring();
         void event_thread_proc();
         void emit_event(gvfg_event_type_t type) const;
-        gvfg_status_t recover_stream_after_plugin();
+        void handle_signal_event(gvfg_event_type_t event);
+        gvfg_status_t restart_stream_after_signal_change();
+        gvfg_status_t reset_frame_events();
         gvfg_status_t wait_for_recovery(uint32_t timeoutMs);
         gvfg_status_t refresh_video_info();
         gvfg_status_t refresh_audio_info();
@@ -98,6 +100,9 @@ namespace gvfg::internal
         bool events_created_ = false;
         bool channel_open_ = false;
         bool video_info_valid_ = false;
+        gvfg_status_t video_info_status_ = GVFG_ETIMEOUT;
+        gvfg_status_t audio_info_status_ = GVFG_ETIMEOUT;
+        uint64_t signal_generation_ = 0;
         bool format_change_pending_ = false;
         gvfg_pixel_format_t requested_video_format_ = GVFG_PIXFMT_UNKNOWN;
         bool audio_info_valid_ = false;
@@ -108,6 +113,7 @@ namespace gvfg::internal
         bool configured_ = false;
         bool zero_copy_enabled_ = false;
         bool audio_enabled_ = false;
+        bool driver_stream_running_ = false; // Protected by capture_mutex_ while open.
         std::atomic<bool> running_{false};
         std::atomic<bool> recovery_pending_{false};
         std::atomic<gvfg_status_t> recovery_status_{GVFG_OK};
@@ -119,6 +125,7 @@ namespace gvfg::internal
         mutable std::mutex state_mutex_;
         std::condition_variable recovery_cv_;
         std::mutex capture_mutex_;
+        std::mutex input_info_mutex_;
         std::vector<uint8_t> copy_buffer_;
         bool frame_held_ = false;
         void *held_zero_copy_data_ = nullptr;

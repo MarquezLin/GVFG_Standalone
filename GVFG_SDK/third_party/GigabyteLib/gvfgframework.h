@@ -29,7 +29,7 @@ extern "C" {
 #define GVFG_PARAM_OUT
     
 #define GVFG_SDK_API
-#define GVFG_SDK_VER        "1.0.4"
+#define GVFG_SDK_VER        "1.0.5"
     
     
 #ifdef __cplusplus

@@ -1,0 +1,9 @@
+LIBRARY gvfg_osd
+
+EXPORTS
+    gvfg_get_osd_fonts
+    gvfg_measure_osd_text
+    gvfg_render_osd_frame_bgra
+    gvfg_set_channel_osd
+    gvfg_set_channel_osd_visible
+    gvfg_clear_channel_osd

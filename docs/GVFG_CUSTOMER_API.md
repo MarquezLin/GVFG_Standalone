@@ -222,6 +222,8 @@ Zero-copy 模式必須在 channel open 前選擇；要切換模式時，先銷�
 
 ### SDK OSD
 
+使用 OSD 時請包含 `gvfg_osd.h`，連結 `gvfg_osd.lib`（MinGW 使用 `libgvfg_osd.dll.a`），並隨應用程式部署同一次 SDK 建置的 `gvfg_osd.dll` 和 `gvfg.dll`。一般擷取只需連結 `gvfg.dll` 對應的 import library。
+
 每個已 open 的 channel 可設定兩組 OSD，`osd_index` 為 `0`、`1`；重疊時第 `1` 組在上方。
 OSD 會加入後續取得的 YUY2／Y210 frame，preview、snapshot 或錄影是否顯示 OSD，
 取決於它們是否使用這份 frame。

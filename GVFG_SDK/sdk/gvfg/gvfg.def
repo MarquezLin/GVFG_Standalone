@@ -1,6 +1,7 @@
 LIBRARY gvfg
 
 EXPORTS
+    gvfg_control_frame_processor
     gvfg_enumerate_devices
     gvfg_create
     gvfg_destroy
@@ -8,12 +9,6 @@ EXPORTS
     gvfg_set_channel_zero_copy_enabled
     gvfg_get_channel_zero_copy_enabled
     gvfg_set_channel_video_format
-    gvfg_get_osd_fonts
-    gvfg_set_channel_osd_visible
-    gvfg_measure_osd_text
-    gvfg_render_osd_frame_bgra
-    gvfg_set_channel_osd
-    gvfg_clear_channel_osd
     gvfg_set_channel_audio_enabled
     gvfg_get_channel_audio_format
     gvfg_start_channel
@@ -30,6 +25,7 @@ EXPORTS
     gvfg_stop_channel
     gvfg_get_channel_signal_status
     gvfg_get_channel_sdi_info
+    gvfg_get_channel_hdmi_audio_info
     gvfg_get_channel_hdmi_info
     gvfg_get_chip_info
     gvfg_get_channel_runtime_info
@@ -41,8 +37,6 @@ EXPORTS
     gvfg_debug_get_channel_backend_stats
     gvfg_debug_read_channel_frame_timed
     gvfg_debug_read_channel_frame_profiled
-    gvfg_debug_get_channel_osd_experiment_flags
-    gvfg_debug_get_channel_osd_page_check
     gvfg_debug_get_device_capabilities
     gvfg_debug_set_user_led
     gvfg_debug_read_register

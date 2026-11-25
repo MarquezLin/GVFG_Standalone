@@ -43,6 +43,50 @@ extern "C" {
 typedef struct _GVFG_CONTEXT GVFG_CONTEXT, *PGVFG_CONTEXT;
 
 
+
+typedef enum
+{
+    // HDMI Audio Format
+    
+    GVFG_HDMI_AUD_FMT_LINEAR_PCM            = 1,
+    GVFG_HDMI_AUD_FMT_AC3                   = 2,
+    GVFG_HDMI_AUD_FMT_MPEG1                 = 3,
+    GVFG_HDMI_AUD_FMT_MP3                   = 4,
+    GVFG_HDMI_AUD_FMT_MPEG2                 = 5,
+    GVFG_HDMI_AUD_FMT_AAC                   = 6,
+    GVFG_HDMI_AUD_FMT_DTS                   = 7,
+    GVFG_HDMI_AUD_FMT_ATRAC                 = 8,
+    GVFG_HDMI_AUD_FMT_ONE_BIT_HDMI_AUDIO    = 9,
+    GVFG_HDMI_AUD_FMT_DOLBY_DIGITAL         = 10,
+    GVFG_HDMI_AUD_FMT_DTS_HD                = 11,
+    GVFG_HDMI_AUD_FMT_MAT                   = 12,
+    GVFG_HDMI_AUD_FMT_DST                   = 13,
+    GVFG_HDMI_AUD_FMT_WMA_PRO               = 14,
+    GVFG_HDMI_AUD_FMT_ID_MAX_SIZE           = 15,
+    GVFG_HDMI_AUD_FMT_COMPRESSED_AUDIO      = 0xff
+
+} GVFG_HDMI_AUDIO_FORMAT;
+
+
+
+typedef enum
+{
+    // HDMI Audio Sampling Frequencey
+    
+    GVFG_HDMI_AUD_FREQ_32KHZ     = 0,
+    GVFG_HDMI_AUD_FREQ_44KHZ     = 1,
+    GVFG_HDMI_AUD_FREQ_48KHZ     = 2,
+    GVFG_HDMI_AUD_FREQ_88KHZ     = 3,
+    GVFG_HDMI_AUD_FREQ_96KHZ     = 4,
+    GVFG_HDMI_AUD_FREQ_176KHZ    = 5,
+    GVFG_HDMI_AUD_FREQ_192KHZ    = 6,
+    GVFG_HDMI_AUD_FREQ_HBR       = 7,
+    GVFG_HDMI_AUD_FREQ_FROM_STRM = 8
+    
+} GVFG_HDMI_AUDIO_SAMPLE_FREQ;
+    
+
+    
 // HDMI Video color format
     
 typedef enum 
@@ -150,10 +194,11 @@ typedef enum GVFG_HRESULT {
     
 typedef struct _GVFG_CHIP_INFO {
     
-    // Data are in hex
+    // Data are in hex representation.
+    // For example, VerDate: 0x20161115 is 2026/11/15
     
-    UINT32     VerDate;             
-    UINT32     VerTime;
+    UINT32     VerDate;      // YearMonthDate       
+    UINT32     VerTime;      // HourMinuteSecond
     
 } GVFG_CHIP_INFO, *PGVFG_CHIP_INFO;
 
@@ -342,6 +387,22 @@ typedef struct _GVFG_HDMI_VIDEO_INPUT_INFO {
     UINT32 BitsPerPixel;                 // Color Depth: 8, 10, 12
     
 } GVFG_HDMI_VIDEO_INPUT_INFO, *PGVFG_HDMI_VIDEO_INPUT_INFO;
+
+
+typedef struct _GVFG_HDMI_AUDIO_INPUT_INFO {
+
+    UINT32 AudioSignalLock;               // 0: signal is not locked.
+                                          // 1: signal is locked.
+    
+    UINT16 SamplesPerSec;                 // GVFG_HDMI_AUDIO_SAMPLE_FREQ
+    UINT16 BitsPerSample;                 // 16 or 24
+    UINT16 Channels;                      // number of channels
+    
+    UINT16 Format;                        // GVFG_HDMI_AUDIO_FORMAT
+
+    
+} GVFG_HDMI_AUDIO_INPUT_INFO, *PGVFG_HDMI_AUDIO_INPUT_INFO;
+    
 
 /*********************************************************************
  * FUNCTION: Create events notify handles.
@@ -850,12 +911,37 @@ GVFG_SDK_API GVFG_HRESULT GvfgSetVideoColorDepth(GVFG_PARAM_IN PGVFG_CONTEXT pCx
  * RETURNS:  GVFG_HRESULT_OK: success.
  *           other:           failure.
  *
+ * Note :    It may take upto 100 ms to execute.
+ *
  *********************************************************************/
 GVFG_SDK_API GVFG_HRESULT GvfgGetHdmiVideoInputInfo(GVFG_PARAM_IN  PGVFG_CONTEXT pCxt,
                                                     GVFG_PARAM_IN  ULONG videoChn,
                                                     GVFG_PARAM_OUT PGVFG_HDMI_VIDEO_INPUT_INFO pHdmiInfo);
 
 
+/*********************************************************************
+ * FUNCTION: Get HDMI interface audio information.
+ *
+ *
+ * PURPOSE:  This is the HDMI video input information, decoding from the HDMI audio payload stream. 
+ * 
+ * PARAMS:   pCxt - Gigabyte device context.
+ *                  Device context created by the GvfgOpenDev(...)
+ *
+ *           videoChn - video channel index.
+ *
+ *           pHdmiInfo - HDMI audio input information. 
+ *
+ * 
+ * RETURNS:  GVFG_HRESULT_OK: success.
+ *           other:           failure.
+ *
+ * Note :    It may take upto 100 ms to execute.
+ *
+ *********************************************************************/
+GVFG_SDK_API GVFG_HRESULT GvfgGetHdmiAudioInputInfo(GVFG_PARAM_IN  PGVFG_CONTEXT pCxt,
+                                                    GVFG_PARAM_IN  ULONG videoChn,
+                                                    GVFG_PARAM_OUT PGVFG_HDMI_AUDIO_INPUT_INFO pHdmiAudioInfo);
 
 
 

@@ -3,15 +3,9 @@ cmake_minimum_required(VERSION 3.16)
 project(gvfg_sdk LANGUAGES CXX)
 
 # Version policy: breaking public API changes bump MAJOR; features bump MINOR; fixes bump PATCH.
-set(GVFG_SDK_VERSION "3.1.0")
+set(GVFG_SDK_VERSION "3.2.0")
 
 option(GVFG_ENABLE_INTERNAL_DIAGNOSTICS "Enable SDK diagnostics in non-Debug builds" OFF)
-
-option(GVFG_EXPERIMENTAL_ZERO_COPY_OSD_INPLACE
-    "UNSAFE local experiment: write OSD into driver zero-copy buffers" OFF)
-if (GVFG_EXPERIMENTAL_ZERO_COPY_OSD_INPLACE)
-  message(WARNING "EXPERIMENTAL driver-buffer writes enabled. Writable pages do not guarantee DMA ownership. Do not ship this build.")
-endif()
 
 include(GNUInstallDirs)
 
@@ -53,8 +47,8 @@ if (NOT WIN32)
   message(FATAL_ERROR "GVFG SDK currently supports Windows only.")
 endif()
 
-add_subdirectory(helpers/gvfg_osd)
 add_subdirectory(sdk/gvfg)
+add_subdirectory(helpers/gvfg_osd)
 add_subdirectory(helpers/gvfg_preview)
 add_subdirectory(helpers/gvfg_audio_playback)
 add_subdirectory(helpers/gvfg_playback)

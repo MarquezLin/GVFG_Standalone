@@ -16,8 +16,7 @@ add_library(gvfg SHARED
     src/gpu/d3d_conversion_pipeline.cpp
     src/gpu/d3d_conversion_pipeline.h
     src/gpu/gvfg_gpu_convert.cpp
-    src/gpu/gvfg_gpu_osd.cpp
-    src/gpu/gvfg_gpu_osd.h
+    src/gvfg_frame_processor.h
     src/gvfg_error_state.h
     src/gvfg_capture.cpp
 )
@@ -46,12 +45,8 @@ target_compile_definitions(gvfg PRIVATE
 target_compile_definitions(gvfg PRIVATE
   GVFG_INTERNAL_DIAGNOSTICS=$<OR:$<CONFIG:Debug>,$<BOOL:${GVFG_ENABLE_INTERNAL_DIAGNOSTICS}>>
 )
-if (GVFG_EXPERIMENTAL_ZERO_COPY_OSD_INPLACE)
-  target_compile_definitions(gvfg PRIVATE GVFG_EXPERIMENTAL_ZERO_COPY_OSD_INPLACE=1)
-endif()
 
 target_link_libraries(gvfg PRIVATE
-    gvfg_osd_core
     "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/GigabyteLib/GvfgSdk.lib"
     setupapi
     user32
