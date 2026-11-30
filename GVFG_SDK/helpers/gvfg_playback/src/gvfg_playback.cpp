@@ -507,10 +507,14 @@ gvfg_playback_status_t gvfg_playback_present_image(gvfg_playback p, const gvfg_p
     }
     // Like attach/start/stop, callers serialize this control operation. Do not
     // hold the playback mutex while DXGI can send synchronous HWND messages.
+    gvfg_preview_delivery_stats_t before{}, after{};
     if (gvfg_preview_wait_idle(preview, 2000) != GVFG_PREVIEW_OK ||
         gvfg_preview_prepare(preview, image->width, image->height, image->bit_depth) != GVFG_PREVIEW_OK ||
+        gvfg_preview_get_delivery_stats(preview, &before) != GVFG_PREVIEW_OK ||
         gvfg_preview_render_frame(preview, image) != GVFG_PREVIEW_OK ||
-        gvfg_preview_wait_idle(preview, 2000) != GVFG_PREVIEW_OK)
+        gvfg_preview_wait_idle(preview, 2000) != GVFG_PREVIEW_OK ||
+        gvfg_preview_get_delivery_stats(preview, &after) != GVFG_PREVIEW_OK ||
+        after.presented == before.presented)
         return GVFG_PLAYBACK_EOUTPUT;
     return GVFG_PLAYBACK_OK;
 }

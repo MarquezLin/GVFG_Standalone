@@ -843,7 +843,7 @@ extern "C"
         switch (frame->pixel_format)
         {
         case GVFG_PREVIEW_PIXFMT_YUY2:
-            minimumRowBytes = static_cast<uint64_t>(frame->width) * 2u;
+            minimumRowBytes = (static_cast<uint64_t>(frame->width) + 1u) / 2u * 4u;
             break;
         case GVFG_PREVIEW_PIXFMT_Y210:
             minimumRowBytes = static_cast<uint64_t>(frame->width) * 4u;
