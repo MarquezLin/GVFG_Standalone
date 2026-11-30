@@ -218,7 +218,11 @@ struct gvfg_channel_session_t
         if (st != GVFG_OK)
             return st;
 
-        running = true;
+        {
+            std::lock_guard<std::mutex> lock(frameMutex);
+            ++runGeneration;
+            running = true;
+        }
         return GVFG_OK;
     }
 
@@ -383,6 +387,7 @@ struct gvfg_channel_session_t
             return reject(GVFG_ESTATE, "gvfg_read_channel_frame rejected: channel is not running");
 
         const char *stateError = nullptr;
+        uint64_t readRunGeneration = 0;
         {
             std::lock_guard<std::mutex> lock(frameMutex);
             if (frameHeld)
@@ -390,7 +395,10 @@ struct gvfg_channel_session_t
             else if (readInProgress)
                 stateError = "gvfg_read_channel_frame rejected: another read is already in progress";
             else
+            {
                 readInProgress = true;
+                readRunGeneration = runGeneration;
+            }
         }
         if (stateError)
             return reject(GVFG_ESTATE, stateError);
@@ -478,7 +486,9 @@ struct gvfg_channel_session_t
         bool stoppedWhileWaiting = false;
         {
             std::lock_guard<std::mutex> lock(frameMutex);
-            if (!running.load(std::memory_order_acquire))
+            // A stop and start during this read set running back to true, but the
+            // frame belongs to the stopped stream and its backend hold is gone.
+            if (!running.load(std::memory_order_acquire) || runGeneration != readRunGeneration)
             {
                 readInProgress = false;
                 stoppedWhileWaiting = true;
@@ -496,7 +506,8 @@ struct gvfg_channel_session_t
         {
             if (backendFrameHeld)
                 session->release_frame();
-            return GVFG_ESTATE;
+            return reject(GVFG_ESTATE,
+                          "gvfg_read_channel_frame rejected: capture stopped or restarted during the read");
         }
 
         updateRuntimeFps(now_ns());
@@ -839,6 +850,7 @@ struct gvfg_channel_session_t
     bool readInProgress = false;
     bool frameHeld = false;
     bool heldFrameNeedsBackendRelease = false;
+    uint64_t runGeneration = 0; // Protected by frameMutex; bumped by every successful start.
     uint64_t videoFrameId = 0;
     gvfg_frame_t heldSessionFrame{};
     std::mutex processorMutex;

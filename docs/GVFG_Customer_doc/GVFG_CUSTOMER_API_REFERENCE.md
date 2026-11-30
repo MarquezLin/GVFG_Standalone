@@ -490,7 +490,7 @@ gvfg_status_t gvfg_read_channel_frame(/* [in] */ gvfg_handle handle,
 - `timeout_ms`：0 為 non-blocking；`GVFG_TIMEOUT_INFINITE` 為無限等待；其他值為毫秒。
 - `GVFG_OK`：成功取得 frame，caller 現在持有一個必須 release 的 token。
 - `GVFG_EINVAL`：handle 或 output pointer 為 NULL。
-- `GVFG_ESTATE`：未 running、已有 held frame、已有另一個 read，或等待時被 stop。
+- `GVFG_ESTATE`：未 running、已有 held frame、已有另一個 read，或 read 期間被 stop（包含 stop 後又重新 start；此時不會交出 stop 前的 frame）。
 - `GVFG_ETIMEOUT`：期限內沒有 frame。
 - `GVFG_EBUSY` 表示 capture resource 正在使用中；`GVFG_EIO` 表示 capture 或 I/O 失敗；
   `GVFG_ENOTSUP` 表示 SDK 不支援該格式。
