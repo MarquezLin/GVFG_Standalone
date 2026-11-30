@@ -438,18 +438,6 @@ namespace gvfg::internal
                 return status;
         }
 
-        char debugMessage[256];
-        std::snprintf(debugMessage, sizeof(debugMessage),
-                      "[GVFG] GvfgGetHdmiVideoInputInfo CH%" PRIu32
-                      " | VideoSignalLock=%" PRIu32 " | %" PRIu32 "x%" PRIu32
-                      " @ %" PRIu32 " fps | ColorFormat=0x%08" PRIX32
-                      " | ColorSpace=0x%08" PRIX32 " | BitsPerPixel=%" PRIu32 "\n",
-                      static_cast<uint32_t>(channel_), static_cast<uint32_t>(info.VideoSignalLock),
-                      static_cast<uint32_t>(info.Width), static_cast<uint32_t>(info.Height),
-                      static_cast<uint32_t>(info.Fps), static_cast<uint32_t>(info.ColorFormat),
-                      static_cast<uint32_t>(info.ColorSpace), static_cast<uint32_t>(info.BitsPerPixel));
-        OutputDebugStringA(debugMessage);
-
         out.connected = info.VideoSignalLock != 0;
         out.width = info.Width;
         out.height = info.Height;

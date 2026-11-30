@@ -5,6 +5,7 @@
 #include <setupapi.h>
 
 #include <cstdint>
+#include <cwchar>
 
 #pragma comment(lib, "SetupAPI.lib")
 
@@ -26,6 +27,26 @@ namespace
                                                bytes.data(), required, nullptr))
             return {};
         return reinterpret_cast<const wchar_t *>(bytes.data());
+    }
+
+    std::wstring pci_location_path(HDEVINFO info, SP_DEVINFO_DATA &deviceInfo)
+    {
+        DWORD required = 0;
+        SetupDiGetDeviceRegistryPropertyW(info, &deviceInfo, SPDRP_LOCATION_PATHS,
+                                          nullptr, nullptr, 0, &required);
+        if (required < 2 * sizeof(wchar_t))
+            return {};
+
+        std::vector<wchar_t> paths(required / sizeof(wchar_t) + 2);
+        DWORD type = 0;
+        if (!SetupDiGetDeviceRegistryPropertyW(info, &deviceInfo, SPDRP_LOCATION_PATHS,
+                                               &type, reinterpret_cast<BYTE *>(paths.data()),
+                                               required, nullptr) || type != REG_MULTI_SZ)
+            return {};
+        for (const wchar_t *path = paths.data(); *path; path += std::wcslen(path) + 1)
+            if (_wcsnicmp(path, L"PCIROOT(", 8) == 0)
+                return path;
+        return {};
     }
 }
 
@@ -58,6 +79,7 @@ namespace gvfg::internal
 
             GigabyteDevice device;
             device.interface_path = detail->DevicePath;
+            device.pci_location_path = pci_location_path(info, deviceInfo);
             device.friendly_name = device_property(info, deviceInfo, SPDRP_FRIENDLYNAME);
             if (device.friendly_name.empty())
                 device.friendly_name = device_property(info, deviceInfo, SPDRP_DEVICEDESC);
