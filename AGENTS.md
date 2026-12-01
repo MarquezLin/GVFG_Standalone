@@ -12,7 +12,7 @@
 | OSD（`gvfg_osd.dll`，選用） | `GVFG_SDK/helpers/gvfg_osd/` 與該目錄的 README |
 | 建置、Sample 串接與安裝 | [內部建置說明](docs/INTERNAL_BUILD_GUIDE.md) 與各 target 的 `CMakeLists.txt` |
 
-`../Costomer_SDK_Release/GVFG_Customer_Sample/` 是獨立的 Qt Demo，`../srcroot/` 是完整 Viewer。跨專案驗證可使用這些呼叫端，變更範圍依任務決定。`CaptureDemo/` 有舊範例及驅動參考資料。
+`../Costomer_SDK_Release/GVFG_Customer_Sample/` 是獨立的 Qt Demo，`../srcroot/` 是完整 Viewer。跨專案驗證可使用這些呼叫端，變更範圍依任務決定。`CaptureDemo/` 已列入 `.gitignore`，不在版本控制內；本機若有，僅作舊範例及驅動參考。
 
 ## 實作與相容性
 

@@ -32,7 +32,6 @@ GVFG_SDK/
   third_party/GigabyteLib/      Vendor GigabyteLib 標頭與 library
 docs/                           客戶與維護文件
 tools/gigabytelib_probe/        GigabyteLib 探測工具
-CaptureDemo/exdemo/             參考用 CaptureDemo（音訊播放範例）
 ../Costomer_SDK_Release/GVFG_Customer_Sample/  獨立 Qt Demo 專案
 ../srcroot/                     完整 Viewer，匯入 Standalone SDK
 ```

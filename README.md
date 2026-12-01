@@ -35,7 +35,6 @@ GVFG_SDK/
   third_party/GigabyteLib/      Vendor GigabyteLib headers and libraries
 docs/                           Customer and maintenance documentation
 tools/gigabytelib_probe/        GigabyteLib probing tool
-CaptureDemo/exdemo/             Reference CaptureDemo (audio player example)
 ../Costomer_SDK_Release/GVFG_Customer_Sample/  Standalone Qt demo project
 ../srcroot/                     Full Viewer, consumes the Standalone SDK
 ```
