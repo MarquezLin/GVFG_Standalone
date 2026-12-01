@@ -55,9 +55,13 @@ add_subdirectory(helpers/gvfg_playback)
 
 install(FILES
   ../docs/GVFG_CUSTOMER_API.md
+  ../docs/GVFG_CUSTOMER_API.zh-TW.md
   ../docs/GVFG_PLAYBACK_API.md
+  ../docs/GVFG_PLAYBACK_API.zh-TW.md
   DESTINATION ${CMAKE_INSTALL_DOCDIR}
 )
-install(FILES ../docs/GVFG_Customer_doc/GVFG_CUSTOMER_API_REFERENCE.md
+install(FILES
+  ../docs/GVFG_Customer_doc/GVFG_CUSTOMER_API_REFERENCE.md
+  ../docs/GVFG_Customer_doc/GVFG_CUSTOMER_API_REFERENCE.zh-TW.md
   DESTINATION ${CMAKE_INSTALL_DOCDIR}/GVFG_Customer_doc
 )

@@ -1,12 +1,12 @@
 # GVFG 文件閱讀入口
 
-更新於 2026-10-29；SDK 3.0.0。以下連結以目前 source tree 為準。
+更新於 2026-12-01；SDK 3.2.0。以下連結以目前 source tree 為準。
 
 ## 客戶與 Demo 使用者
 
-1. [客戶 Capture 使用手冊](GVFG_CUSTOMER_API.md)：裝置、channel、影音 read/release 與事件。
-2. [統一 Playback 使用手冊](GVFG_PLAYBACK_API.md)：一個播放 DLL、三種模式、單張顯示與舊版遷移。
-3. [公開 API Reference](GVFG_Customer_doc/GVFG_CUSTOMER_API_REFERENCE.md)：Capture／Playback 型別、參數、所有權、狀態碼與限制；完整流程範例放在使用手冊。
+1. [客戶 Capture 使用手冊](GVFG_CUSTOMER_API.zh-TW.md)：裝置、channel、影音 read/release、事件與 OSD。
+2. [統一 Playback 使用手冊](GVFG_PLAYBACK_API.zh-TW.md)：一個播放 DLL、三種模式、單張顯示與舊版遷移。
+3. [公開 API Reference](GVFG_Customer_doc/GVFG_CUSTOMER_API_REFERENCE.zh-TW.md)：Capture／OSD／Playback 型別、參數、所有權、狀態碼與限制；完整流程範例放在使用手冊。
 4. [Customer Sample README](../../Costomer_SDK_Release/GVFG_Customer_Sample/README.md)：Qt Creator／CMake 建置與 Demo 操作。
 
 不需先讀 driver、WASAPI 或 D3D 才能使用公開 API。Demo 只展示 API，不實作同步演算法。
@@ -16,9 +16,10 @@
 客戶文件中的實作原理已移至 [study：文件分工與內部說明](../../study/notes/customer_vs_internal_docs.md)，
 兩組 OSD 的字型、mask、YUV、快取與 shader 見 [study：OSD 實作章](../../study/03_helpers_gpu/04_osd_text_to_gpu.md)。
 
+0. [架構總覽圖](GVFG_ARCHITECTURE_OVERVIEW.drawio)（draw.io）：三個 DLL、內部元件與 vendor／OS 邊界的一頁圖。
 1. [物件架構](GVFG_Overview.md)：Capture／Playback 兩種 handle、內部物件及 DLL／靜態 library。
 2. [資料流與狀態](GVFG_FRAME_FLOW_AND_STATE.md)：借用 pointer、播放副本、read/release、重設與停止。
-3. [Capture 錯誤處理](GVFG_ERROR_HANDLING.md)：Capture status／detail 與 ownership；播放錯誤另看 API Reference 第 4 節。
+3. [Capture 錯誤處理](GVFG_ERROR_HANDLING.md)：Capture status／detail 與 ownership；播放錯誤另看 API Reference 第 5 節。
 4. [Playback 實作](../GVFG_SDK/helpers/gvfg_playback/README.md)：PTS、master、共同緩衝、WASAPI 進度、漂移與過期預覽追趕。
 5. [內部建置說明](INTERNAL_BUILD_GUIDE.md)：實際 target、Sample 三種 SDK 來源、install 與版本配套。
 6. [內部設計筆記](GVFG_INTERNAL_NOTES.md)：Capture facade、vendor adapter 與內部診斷邊界。
@@ -28,7 +29,7 @@
 
 | 問題 | 從哪裡看 |
 |---|---|
-| 公開型別與函式 | `GVFG_SDK/sdk/gvfg/include/gvfg_capture.h`、`helpers/gvfg_playback/include/gvfg_playback.h` |
+| 公開型別與函式 | `GVFG_SDK/sdk/gvfg/include/gvfg_capture.h`、`helpers/gvfg_osd/include/gvfg_osd.h`、`helpers/gvfg_playback/include/gvfg_playback.h` |
 | Capture token／channel lifecycle | `GVFG_SDK/sdk/gvfg/src/gvfg_capture.cpp` |
 | vendor frame／event | `GVFG_SDK/sdk/gvfg/src/gigabyte/gigabyte_capture_session.cpp` |
 | 開始播放、queue、master、過期退休 | `GVFG_SDK/helpers/gvfg_playback/src/gvfg_playback.cpp` |

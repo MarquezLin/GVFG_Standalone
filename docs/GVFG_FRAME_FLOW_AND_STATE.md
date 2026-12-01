@@ -1,6 +1,6 @@
 # GVFG 影音資料流與生命週期
 
-更新於 2026-10-20。公開使用範例見 [Playback 手冊](GVFG_PLAYBACK_API.md)，
+更新於 2026-12-01（SDK 3.2.0）。公開使用範例見 [Playback 手冊](GVFG_PLAYBACK_API.zh-TW.md)，
 內部 scheduling 見 [Playback 維護說明](../GVFG_SDK/helpers/gvfg_playback/README.md)。
 
 ## 1. Capture 與 Playback 是兩個生命週期
@@ -77,7 +77,8 @@ reset 會 stop、清除畫面，原本 active 時再用原 config start；每一
 音訊格式變動應以新 audio_format 做 stop/start，而不是只呼叫沿用舊 config 的 reset。
 
 Capture backend 自身的恢復與 Playback 輸出裝置恢復是不同邊界；不能把舊 QAudioSink 重建策略套到目前 WASAPI backend。
-目前播放輸出沒有自動切換／重建預設裝置的契約。
+預設不自動重建播放輸出；影音模式可在 start 前呼叫 `gvfg_playback_enable_audio_reconnect()`，
+讓 Playback 約每秒重試 Windows 預設輸出裝置。純音訊模式不重試。
 
 ## 7. 計數與完整性
 

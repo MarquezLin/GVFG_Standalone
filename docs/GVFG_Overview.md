@@ -1,6 +1,6 @@
 # GVFG 擷取與播放物件架構
 
-更新於 2026-10-20，依目前原始碼整理。完整閱讀順序見 [學習入口](GVFG_LEARNING_INDEX.md)。
+更新於 2026-12-01（SDK 3.2.0），依目前原始碼整理。完整閱讀順序見 [學習入口](GVFG_LEARNING_INDEX.md)。
 本版以目前可查證的物件與邊界說明，不把概念欄位當成公開 ABI。
 
 ## 1. 兩個公開 handle
@@ -17,6 +17,8 @@
 flowchart LR
     V[GigabyteLib / driver] --> C[gvfg.dll: Capture]
     C -->|借用 video / PCM| A[Application: read → submit → release]
+    O[gvfg_osd.dll: 字型 / 量測 / 通道 OSD] -->|frame processor| C
+    A -->|設定 OSD| O
     A -->|已複製播放資料| P[gvfg_playback.dll: clocks / queues / scheduling]
     P --> D[Preview 靜態 backend: D3D]
     P --> W[Audio 靜態 backend: WASAPI]
@@ -60,6 +62,7 @@ Preview backend 只知道影像上傳與呈現，不決定哪一路當 master。
 | Target | 類型 | 客戶部署 |
 |---|---|---|
 | `gvfg` | SHARED | `gvfg.dll` |
+| `gvfg_osd` | SHARED | `gvfg_osd.dll`（選用；依賴同版 `gvfg.dll`） |
 | `gvfg_playback` | SHARED | `gvfg_playback.dll` |
 | `gvfg_audio_playback` | STATIC | 不另外部署 |
 | `gvfg_preview` | STATIC | 不另外部署 |

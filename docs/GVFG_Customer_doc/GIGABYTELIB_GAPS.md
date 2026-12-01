@@ -1,12 +1,13 @@
-# GigabyteLib 1.0.2 integration gaps
+# GigabyteLib 1.0.5 integration gaps
 
-Capture, audio, events, signal information, copy mode, and zero-copy mode use
-the supervisor-provided `GvfgSdk.lib` API directly.
+Capture, audio, events, signal information, SDI/HDMI input information, HDMI
+audio information, chip information, the user LED, copy mode, and zero-copy mode
+use the supervisor-provided `GvfgSdk.lib` API directly.
 
 ## Action required from the GigabyteLib owner
 
-The following existing GVFG capabilities are not exposed by the declared
-`GvfgSdk.lib 1.0.2` API:
+The following existing GVFG capabilities are still not exposed by the declared
+`GvfgSdk.lib 1.0.5` API (first reported against 1.0.2):
 
 | GVFG capability | Current temporary implementation | Requested GigabyteLib API |
 |---|---|---|
@@ -15,7 +16,7 @@ The following existing GVFG capabilities are not exposed by the declared
 
 These are marked `GIGABYTELIB GAP` in source. They intentionally do not use
 the removed `giga_ioctl.dll`; the minimal fallback is compiled into `gvfg.dll`.
-GigabyteLib 1.0.2 supplies `GvfgSetVideoColorDepth()` for YUY2/Y210 selection,
+Since 1.0.2, GigabyteLib supplies `GvfgSetVideoColorDepth()` for YUY2/Y210 selection,
 so format switching no longer uses the extension. Once official register functions
 exist, replace the remaining two extension calls and delete
 `gigabyte_driver_extensions.*`.

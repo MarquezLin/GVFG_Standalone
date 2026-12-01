@@ -9,7 +9,7 @@
 | 擷取 API、裝置、通道、格式事件與 GPU 轉換 | `GVFG_SDK/sdk/gvfg/`，GigabyteLib adapter 位於 `src/gigabyte/` |
 | 播放 API、模式、緩衝與影音同步 | `GVFG_SDK/helpers/gvfg_playback/` 與該目錄的 [維護說明](GVFG_SDK/helpers/gvfg_playback/README.md) |
 | D3D 預覽與 WASAPI 音訊輸出 | `GVFG_SDK/helpers/gvfg_preview/`、`GVFG_SDK/helpers/gvfg_audio_playback/`，兩者都是 Playback 的內部靜態元件 |
-| OSD | `GVFG_SDK/helpers/gvfg_osd/` |
+| OSD（`gvfg_osd.dll`，選用） | `GVFG_SDK/helpers/gvfg_osd/` 與該目錄的 README |
 | 建置、Sample 串接與安裝 | [內部建置說明](docs/INTERNAL_BUILD_GUIDE.md) 與各 target 的 `CMakeLists.txt` |
 
 `../Costomer_SDK_Release/GVFG_Customer_Sample/` 是獨立的 Qt Demo，`../srcroot/` 是完整 Viewer。跨專案驗證可使用這些呼叫端，變更範圍依任務決定。`CaptureDemo/` 有舊範例及驅動參考資料。
@@ -21,7 +21,7 @@
 - 擷取改動需追蹤裝置與通道的啟停、格式變更及 frame 的 read/release 配對。涉及 callback、等待或 teardown 時，檢查失敗路徑、重複啟停，以及停止或釋放後是否仍可存取緩衝區。
 - Playback 管理提交資料的播放副本，模式、時鐘和同步邏輯留在 Playback。涵蓋受影響的 video-only、audio-only、audio-video 或單張影像路徑。預覽略過與錄影掉格分開量測。
 - 維持 GigabyteLib vendor 介面和播放 backend 的既有邊界。客戶 Release 透過公開 API 使用 SDK，內部診斷依各 target 的組態控制。
-- 公開契約或用法有變動時，更新對應的 [擷取手冊](docs/GVFG_CUSTOMER_API.md)、[播放手冊](docs/GVFG_PLAYBACK_API.md) 或 [API Reference](docs/GVFG_Customer_doc/GVFG_CUSTOMER_API_REFERENCE.md)。
+- 公開契約或用法有變動時，更新對應的 [擷取手冊](docs/GVFG_CUSTOMER_API.md)、[播放手冊](docs/GVFG_PLAYBACK_API.md) 或 [API Reference](docs/GVFG_Customer_doc/GVFG_CUSTOMER_API_REFERENCE.md)。客戶文件與 README 都有英文（`*.md`）和繁體中文（`*.zh-TW.md`）兩版，兩版須同步更新。
 - 修正缺陷時，若同類錯誤能穩定重現，依現有測試入口加入適當的回歸驗證。需要人工判斷時，記下重現步驟與預期結果。
 
 ## 建置與驗證
@@ -30,7 +30,7 @@ SDK 使用 Windows x64、C++17、CMake 3.16 以上及與 vendor `GvfgSdk.lib` �
 
 ```bat
 cmake -S GVFG_SDK -B GVFG_SDK/build_release -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build GVFG_SDK/build_release --target gvfg gvfg_playback
+cmake --build GVFG_SDK/build_release --target gvfg gvfg_osd gvfg_playback
 ```
 
 - 單項建置可將 `--target` 指定為受影響的 target。涉及公開標頭或共用類別配置時，完整重建 SDK，並用同版標頭、匯入庫和 DLL 乾淨重建相關應用程式。切換 generator 或 toolchain 時，使用獨立的 build 目錄。

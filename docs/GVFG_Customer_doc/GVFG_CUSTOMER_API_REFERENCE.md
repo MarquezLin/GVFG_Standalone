@@ -1,72 +1,75 @@
-# GVFG 客戶 API Reference
+# GVFG Customer API Reference
 
-SDK 3.1.0。Capture 與 Playback 使用各自的 API 與狀態碼。
+English | [繁體中文](GVFG_CUSTOMER_API_REFERENCE.zh-TW.md)
 
-本版含不相容的 OSD 介面更新，並移除公開的 Playback 核心與 Preview delivery 詳細統計查詢。
-使用本版 header、import library 與 DLL 重新編譯；不可混用 SDK 2.x 二進位檔案。
+SDK 3.2.0. Capture, OSD, and Playback are three DLLs. Capture and Playback have their own APIs and
+status codes; OSD uses the Capture `gvfg_status_t`.
 
-- [擷取型別與常數](#1-gvfg-api-結構與常數)
-- [擷取函式](#2-gvfg-api-函式)
-- [播放影像型別](#3-playback-使用的影像型別)
-- [播放 API、config 與限制](#4-統一-playback-api)
+SDK 3.2.0 moved the OSD functions and types from `gvfg_capture.h`/`gvfg.dll` to
+`gvfg_osd.h`/`gvfg_osd.dll`, and added an HDMI audio query. Recompile with this version's headers,
+import libraries, and DLLs; do not mix in binaries from 3.1 or earlier.
 
-## 1. GVFG API 結構與常數
+- [Capture types and constants](#1-gvfg-api-types-and-constants)
+- [Capture functions](#2-gvfg-api-functions)
+- [OSD API](#3-osd-api)
+- [Playback image types](#4-image-types-used-by-playback)
+- [Playback API, config, and limits](#5-unified-playback-api)
 
-說明 `gvfg_capture.h` 的所有公開常數、型別、結構。除非特別註明，
-所有輸出結構都建議先用 `{0}` 初始化。
+## 1. GVFG API types and constants
 
-### 1.1 公開常數
+This section describes every public constant, type, and struct in `gvfg_capture.h`; OSD types are in
+section 3. Unless noted otherwise, initialize every output struct with `{0}` first.
 
-| 常數                      | 值            | 說明                            |
-| ----------------------- | ------------:| ----------------------------- |
-| `GVFG_MAX_DEVICES`      | 16           | 一次最多列舉的裝置數                    |
-| `GVFG_TIMEOUT_INFINITE` | `UINT32_MAX` | 無限等待；`timeout_ms == 0` 則完全不等待 |
-| `GVFG_OSD_MAX_TEXT_CHARACTERS` | 32 | 每組 OSD 可列印 ASCII 字元數上限 |
-| `GVFG_OSD_SLOT_COUNT` | 2 | 每個 channel 的獨立 OSD 組數 |
+### 1.1 Public constants
+
+| Constant                | Value        | Meaning                                                  |
+| ----------------------- | ------------:| -------------------------------------------------------- |
+| `GVFG_MAX_DEVICES`      | 16           | Maximum number of devices enumerated at once             |
+| `GVFG_TIMEOUT_INFINITE` | `UINT32_MAX` | Wait indefinitely; `timeout_ms == 0` never waits         |
 
 ### 1.2 `gvfg_status_t`
 
-`gvfg_status_t` 是 32-bit 整數。`0` 表示成功，失敗時回傳負數的 `GVFG_E*` 狀態。
+`gvfg_status_t` is a 32-bit integer. `0` means success; failures return a negative `GVFG_E*` status.
 
-| 成員              | 值   | 說明                                             |
-| --------------- | ---:| ---------------------------------------------- |
-| `GVFG_OK`       | 0   | 成功                                             |
-| `GVFG_EINVAL`   | -1  | NULL pointer、無效 channel、buffer 大小或 token 等參數錯誤 |
-| `GVFG_ENODEV`   | -2  | 找不到裝置或裝置無法開啟                                   |
-| `GVFG_ESTATE`   | -3  | 呼叫順序或目前 session 狀態不允許此操作                       |
-| `GVFG_EIO`      | -4  | SDK I/O、GPU 或其他處理失敗                            |
-| `GVFG_ENOTSUP`  | -5  | 不支援指定功能或格式                                     |
-| `GVFG_ETIMEOUT` | -6  | 在期限內等不到 frame、event 或操作完成                      |
-| `GVFG_EBUSY`    | -7  | 裝置或 capture resource 正在使用中                     |
+| Member          | Value | Meaning                                                              |
+| --------------- | ---:| ---------------------------------------------------------------------- |
+| `GVFG_OK`       | 0   | Success                                                                |
+| `GVFG_EINVAL`   | -1  | Invalid argument such as a NULL pointer, channel, buffer size, or token |
+| `GVFG_ENODEV`   | -2  | No device found, or the device cannot be opened                        |
+| `GVFG_ESTATE`   | -3  | The call order or current session state does not allow the operation  |
+| `GVFG_EIO`      | -4  | SDK I/O, GPU, or other processing failure                              |
+| `GVFG_ENOTSUP`  | -5  | Requested feature or format is not supported                          |
+| `GVFG_ETIMEOUT` | -6  | No frame, event, or completion within the time limit                   |
+| `GVFG_EBUSY`    | -7  | Device or capture resource is in use                                   |
 
-統一以 `status != GVFG_OK` 判斷失敗，不可使用 Windows `FAILED()`／`SUCCEEDED()`。
-`gvfg_strerror()` 回傳對應的公開英文錯誤說明。
+Always test for failure with `status != GVFG_OK`; do not use Windows `FAILED()`/`SUCCEEDED()`.
+`gvfg_strerror()` returns the matching public English description.
 
 ### 1.3 `gvfg_pixel_format_t`
 
-| 成員                    | 值   | 說明                                                            |
-| --------------------- | ---:| ------------------------------------------------------------- |
-| `GVFG_PIXFMT_UNKNOWN` | 0   | 未知或尚無有效訊號格式                                                   |
-| `GVFG_PIXFMT_YUY2`    | 1   | 8-bit packed YUV 4:2:2；byte order Y0 U0 Y1 V0，每 pixel 2 bytes |
-| `GVFG_PIXFMT_Y210`    | 2   | 10-bit packed YUV 4:2:2；目前每 pixel 4 bytes                     |
+| Member                | Value | Meaning                                                              |
+| --------------------- | ---:| ---------------------------------------------------------------------- |
+| `GVFG_PIXFMT_UNKNOWN` | 0   | Unknown, or no valid signal format yet                                 |
+| `GVFG_PIXFMT_YUY2`    | 1   | 8-bit packed YUV 4:2:2; byte order Y0 U0 Y1 V0, 2 bytes per pixel      |
+| `GVFG_PIXFMT_Y210`    | 2   | 10-bit packed YUV 4:2:2; currently 4 bytes per pixel                   |
 
 ### 1.4 `gvfg_channel_t`
 
-| 成員               | 值   | 說明       |
-| ---------------- | ---:| -------- |
-| `GVFG_CHANNEL_0` | 0   | 裝置輸入通道 0 |
-| `GVFG_CHANNEL_1` | 1   | 裝置輸入通道 1 |
+| Member           | Value | Meaning                |
+| ---------------- | ---:| ---------------------- |
+| `GVFG_CHANNEL_0` | 0   | Device input channel 0 |
+| `GVFG_CHANNEL_1` | 1   | Device input channel 1 |
 
 ### 1.5 `gvfg_video_interface_t`
 
-| 成員                          | 值   | 說明         |
+| Member                      | Value | Meaning    |
 | --------------------------- | ---:| ---------- |
 | `GVFG_INPUT_INTERFACE_SDI`  | 0   | SDI input  |
 | `GVFG_INPUT_INTERFACE_HDMI` | 1   | HDMI input |
 
 ### 1.6 `gvfg_sdi_mode_t`
 
-| 成員                       | 值   | 說明           |
+| Member                   | Value | Meaning      |
 | ------------------------ | ---:| ------------ |
 | `GVFG_SDI_INPUT_MODE_HD` | 0   | HD-SDI input |
 | `GVFG_SDI_INPUT_MODE_SD` | 1   | SD-SDI input |
@@ -74,174 +77,178 @@ SDK 3.1.0。Capture 與 Playback 使用各自的 API 與狀態碼。
 
 ### 1.7 `gvfg_sdi_resolution_t`
 
-| 成員                                                 | 值     | 說明                       |
-| -------------------------------------------------- | -----:| ------------------------ |
-| `GVFG_SDI_INPUT_RESOLUTION_SMPTE_ST_274_1920X1080` | `0x0` | SMPTE ST 274，1920 x 1080 |
-| `GVFG_SDI_INPUT_RESOLUTION_SMPTE_ST_296_1280X720`  | `0x1` | SMPTE ST 296，1280 x 720  |
-| `GVFG_SDI_INPUT_RESOLUTION_SMPTE_2048_2048X1080`   | `0x2` | SMPTE 2048，2048 x 1080   |
-| `GVFG_SDI_INPUT_RESOLUTION_SMPTE_295_1920X1080`    | `0x3` | SMPTE 295，1920 x 1080    |
-| `GVFG_SDI_INPUT_RESOLUTION_NTSC_720X486`           | `0x8` | NTSC，720 x 486           |
-| `GVFG_SDI_INPUT_RESOLUTION_PAL_720X576`            | `0x9` | PAL，720 x 576            |
-| `GVFG_SDI_INPUT_RESOLUTION_UNKNOWN`                | `0xF` | 未知或不支援的 resolution       |
+| Member                                             | Value | Meaning                               |
+| -------------------------------------------------- | -----:| ------------------------------------- |
+| `GVFG_SDI_INPUT_RESOLUTION_SMPTE_ST_274_1920X1080` | `0x0` | SMPTE ST 274, 1920 x 1080             |
+| `GVFG_SDI_INPUT_RESOLUTION_SMPTE_ST_296_1280X720`  | `0x1` | SMPTE ST 296, 1280 x 720              |
+| `GVFG_SDI_INPUT_RESOLUTION_SMPTE_2048_2048X1080`   | `0x2` | SMPTE 2048, 2048 x 1080               |
+| `GVFG_SDI_INPUT_RESOLUTION_SMPTE_295_1920X1080`    | `0x3` | SMPTE 295, 1920 x 1080                |
+| `GVFG_SDI_INPUT_RESOLUTION_NTSC_720X486`           | `0x8` | NTSC, 720 x 486                       |
+| `GVFG_SDI_INPUT_RESOLUTION_PAL_720X576`            | `0x9` | PAL, 720 x 576                        |
+| `GVFG_SDI_INPUT_RESOLUTION_UNKNOWN`                | `0xF` | Unknown or unsupported resolution     |
 
 ### 1.8 `gvfg_sdi_fps_t`
 
-| 成員                         | 值     | 說明             |
-| -------------------------- | -----:| -------------- |
-| `GVFG_SDI_INPUT_FPS_NONE`  | `0x0` | 無可用 frame rate |
-| `GVFG_SDI_INPUT_FPS_23_98` | `0x2` | 23.98 fps      |
-| `GVFG_SDI_INPUT_FPS_24`    | `0x3` | 24 fps         |
-| `GVFG_SDI_INPUT_FPS_47_95` | `0x4` | 47.95 fps      |
-| `GVFG_SDI_INPUT_FPS_25`    | `0x5` | 25 fps         |
-| `GVFG_SDI_INPUT_FPS_29_97` | `0x6` | 29.97 fps      |
-| `GVFG_SDI_INPUT_FPS_30`    | `0x7` | 30 fps         |
-| `GVFG_SDI_INPUT_FPS_48`    | `0x8` | 48 fps         |
-| `GVFG_SDI_INPUT_FPS_50`    | `0x9` | 50 fps         |
-| `GVFG_SDI_INPUT_FPS_59_94` | `0xA` | 59.94 fps      |
-| `GVFG_SDI_INPUT_FPS_60`    | `0xB` | 60 fps         |
+| Member                     | Value | Meaning                    |
+| -------------------------- | -----:| -------------------------- |
+| `GVFG_SDI_INPUT_FPS_NONE`  | `0x0` | No frame rate available    |
+| `GVFG_SDI_INPUT_FPS_23_98` | `0x2` | 23.98 fps                  |
+| `GVFG_SDI_INPUT_FPS_24`    | `0x3` | 24 fps                     |
+| `GVFG_SDI_INPUT_FPS_47_95` | `0x4` | 47.95 fps                  |
+| `GVFG_SDI_INPUT_FPS_25`    | `0x5` | 25 fps                     |
+| `GVFG_SDI_INPUT_FPS_29_97` | `0x6` | 29.97 fps                  |
+| `GVFG_SDI_INPUT_FPS_30`    | `0x7` | 30 fps                     |
+| `GVFG_SDI_INPUT_FPS_48`    | `0x8` | 48 fps                     |
+| `GVFG_SDI_INPUT_FPS_50`    | `0x9` | 50 fps                     |
+| `GVFG_SDI_INPUT_FPS_59_94` | `0xA` | 59.94 fps                  |
+| `GVFG_SDI_INPUT_FPS_60`    | `0xB` | 60 fps                     |
 
 ### 1.9 `gvfg_device_info_t`
 
-由 `gvfg_enumerate_devices()` 填入。
+Filled by `gvfg_enumerate_devices()`.
 
-| 欄位     | 型別          | 說明                                      |
-| ------ | ----------- | --------------------------------------- |
-| `name` | `char[128]` | 供 UI／log 顯示的 UTF-8、null-terminated 裝置名稱 |
+| Field  | Type        | Meaning                                                      |
+| ------ | ----------- | ------------------------------------------------------------ |
+| `name` | `char[128]` | UTF-8, null-terminated device name for UI/log display        |
 
 ### 1.10 `gvfg_sdi_info_t`
 
-由 `gvfg_get_channel_sdi_info()` 填入。數值欄位可供程式判斷；對應的 `*_name`
-欄位是可直接用於 UI 或 log 的 null-terminated 英文字串。
+Filled by `gvfg_get_channel_sdi_info()`. Numeric fields are for program logic; the matching `*_name`
+fields are null-terminated English strings that can be shown directly in a UI or log.
 
-| 欄位                         | 型別                      | 說明                               |
-| -------------------------- | ----------------------- | -------------------------------- |
-| `connected`                | `int`                   | 非 0 表示 SDI 輸入訊號已 lock            |
-| `mode`                     | `gvfg_sdi_mode_t`       | 偵測到的 SDI link mode               |
-| `resolution`               | `gvfg_sdi_resolution_t` | 偵測到的 SDI resolution code         |
-| `fps`                      | `gvfg_sdi_fps_t`        | 偵測到的 SDI frame-rate code         |
-| `progressive`              | `int`                   | 非 0 為 progressive；0 為 interlaced |
-| `level_b`                  | `int`                   | 非 0 表示 3G-SDI Level B            |
-| `st352_payload`            | `uint32_t`              | SMPTE ST 352 payload identifier  |
-| `error_count`              | `uint32_t`              | 裝置回報的 signal error count         |
-| `signal_lock_name[32]`     | `char[32]`              | Signal lock 說明                   |
-| `mode_name[16]`            | `char[16]`              | SDI mode 名稱                      |
-| `resolution_name[64]`      | `char[64]`              | Resolution 名稱                    |
-| `fps_name[24]`             | `char[24]`              | Frame-rate 名稱                    |
-| `scan_name[16]`            | `char[16]`              | Scan mode 名稱                     |
-| `st352_format_name[64]`    | `char[64]`              | ST 352 format 名稱                 |
-| `st352_fps_name[24]`       | `char[24]`              | ST 352 frame-rate 名稱             |
-| `st352_chroma_name[36]`    | `char[36]`              | ST 352 chroma 名稱                 |
-| `st352_bit_depth_name[24]` | `char[24]`              | ST 352 bit-depth 名稱              |
+| Field                      | Type                    | Meaning                                    |
+| -------------------------- | ----------------------- | ------------------------------------------ |
+| `connected`                | `int`                   | Non-zero when the SDI input signal is locked |
+| `mode`                     | `gvfg_sdi_mode_t`       | Detected SDI link mode                     |
+| `resolution`               | `gvfg_sdi_resolution_t` | Detected SDI resolution code               |
+| `fps`                      | `gvfg_sdi_fps_t`        | Detected SDI frame-rate code               |
+| `progressive`              | `int`                   | Non-zero for progressive; 0 for interlaced |
+| `level_b`                  | `int`                   | Non-zero for 3G-SDI Level B                |
+| `st352_payload`            | `uint32_t`              | SMPTE ST 352 payload identifier            |
+| `error_count`              | `uint32_t`              | Signal error count reported by the device  |
+| `signal_lock_name[32]`     | `char[32]`              | Signal lock description                    |
+| `mode_name[16]`            | `char[16]`              | SDI mode name                              |
+| `resolution_name[64]`      | `char[64]`              | Resolution name                            |
+| `fps_name[24]`             | `char[24]`              | Frame-rate name                            |
+| `scan_name[16]`            | `char[16]`              | Scan mode name                             |
+| `st352_format_name[64]`    | `char[64]`              | ST 352 format name                         |
+| `st352_fps_name[24]`       | `char[24]`              | ST 352 frame-rate name                     |
+| `st352_chroma_name[36]`    | `char[36]`              | ST 352 chroma name                         |
+| `st352_bit_depth_name[24]` | `char[24]`              | ST 352 bit-depth name                      |
 
 ### 1.11 `gvfg_signal_status_t`
 
-由 `gvfg_get_channel_signal_status()` 填入。
+Filled by `gvfg_get_channel_signal_status()`.
 
-| 欄位                | 型別    | 說明                                         |
-| ----------------- | ----- | ------------------------------------------ |
-| `connected`       | `int` | 非 0 表示查詢的 channel 目前有有效輸入訊號                |
-| `channel`         | `int` | 本次查詢對應的 `gvfg_channel_t` 值                 |
-| `width`           | `int` | 連線時的輸入寬度；未連線時為 0                           |
-| `height`          | `int` | 連線時的輸入高度；未連線時為 0                           |
-| `pixel_format`    | `int` | 實際 frame payload 的 `gvfg_pixel_format_t` 值 |
-| `bit_depth`       | `int` | 從 payload 格式取得的每色彩 channel bit depth       |
-| `video_interface` | `int` | `gvfg_video_interface_t`，為 SDI 或 HDMI      |
+| Field             | Type  | Meaning                                                           |
+| ----------------- | ----- | ----------------------------------------------------------------- |
+| `connected`       | `int` | Non-zero when the queried channel currently has a valid input signal |
+| `channel`         | `int` | The `gvfg_channel_t` value for this query                         |
+| `width`           | `int` | Input width when connected; 0 when not connected                  |
+| `height`          | `int` | Input height when connected; 0 when not connected                 |
+| `pixel_format`    | `int` | `gvfg_pixel_format_t` value of the actual frame payload           |
+| `bit_depth`       | `int` | Bits per color channel derived from the payload format            |
+| `video_interface` | `int` | `gvfg_video_interface_t`: SDI or HDMI                             |
 
 ### 1.12 `gvfg_runtime_info_t`
 
-由 `gvfg_get_channel_runtime_info()` 填入。Channel 從 stopped 成功進入新的 running
-session 時重設統計；對已 running 的 channel 再次呼叫 Start 不會重設。
+Filled by `gvfg_get_channel_runtime_info()`. The statistics reset when a channel successfully moves
+from stopped into a new running session; calling start again on a running channel does not reset
+them.
 
-| 欄位                 | 型別         | 說明                                                          |
-| ------------------ | ---------- | ----------------------------------------------------------- |
-| `capture_fps`      | `double`   | 依 `gvfg_read_channel_frame()` 成功交付時間估算的 FPS；尚無足夠 frame 時為 0 |
-| `delivered_frames` | `uint64_t` | 此次 running session 中成功交付給 caller 的 frame 數                  |
+| Field              | Type       | Meaning                                                                         |
+| ------------------ | ---------- | ------------------------------------------------------------------------------- |
+| `capture_fps`      | `double`   | FPS estimated from successful `gvfg_read_channel_frame()` deliveries; 0 until enough frames |
+| `delivered_frames` | `uint64_t` | Frames successfully delivered to the caller in this running session            |
 
 ### 1.13 `gvfg_frame_t`
 
-由 `gvfg_read_channel_frame()` 填入，也是稍後傳給 `gvfg_release_channel_frame()` 的 frame descriptor。
+Filled by `gvfg_read_channel_frame()`; it is also the frame descriptor later passed to
+`gvfg_release_channel_frame()`.
 
-| 欄位                 | 型別             | 說明                                        |
-| ------------------ | -------------- | ----------------------------------------- |
-| `data`             | `const void *` | 借用的 frame buffer；release 或 stop 後失效       |
-| `data_size`        | `uint64_t`     | 此 frame payload 的總 byte 數                 |
-| `width`            | `int`          | frame 寬度，單位 pixel                         |
-| `height`           | `int`          | frame 高度，單位 pixel                         |
-| `row_stride_bytes` | `int`          | 相鄰兩列起點間距，單位 byte；處理每列時必須使用此值              |
-| `pixel_format`     | `int`          | `gvfg_pixel_format_t` 值                   |
-| `bit_depth`        | `int`          | 原生 frame 每色彩 channel 的 bit depth          |
-| `frame_id`         | `uint64_t`     | SDK 成功交付序號；每次 channel Start 從 1 重新開始      |
-| `timestamp_ns`     | `uint64_t`     | SDK 交付時間；與 audio 共用 monotonic clock，單位 ns |
+| Field              | Type           | Meaning                                                           |
+| ------------------ | -------------- | ----------------------------------------------------------------- |
+| `data`             | `const void *` | Borrowed frame buffer; invalid after release or stop              |
+| `data_size`        | `uint64_t`     | Total bytes in this frame payload                                 |
+| `width`            | `int`          | Frame width in pixels                                             |
+| `height`           | `int`          | Frame height in pixels                                            |
+| `row_stride_bytes` | `int`          | Bytes between the starts of adjacent rows; always use it when processing rows |
+| `pixel_format`     | `int`          | `gvfg_pixel_format_t` value                                       |
+| `bit_depth`        | `int`          | Bits per color channel of the native frame                       |
+| `frame_id`         | `uint64_t`     | SDK delivery sequence number; restarts at 1 on every channel start |
+| `timestamp_ns`     | `uint64_t`     | SDK delivery time in ns; shares the monotonic clock with audio    |
 
-Caller 應把 read 取得的 descriptor 傳回 release；SDK 以 `data + frame_id` 確認目前 held frame。
+The caller passes the descriptor from read back to release; the SDK identifies the currently held
+frame by `data + frame_id`.
 
 ### 1.14 `gvfg_audio_format_t`
 
-由 `gvfg_get_channel_audio_format()` 填入，只包含 Application 建立播放或錄音
-格式所需的 PCM metadata。
+Filled by `gvfg_get_channel_audio_format()`. It contains only the PCM metadata the application needs
+to set up playback or recording.
 
-| 欄位                | 型別         | 說明                        |
-| ----------------- | ---------- | ------------------------- |
-| `sample_rate`     | `uint32_t` | 每秒 sample 數               |
-| `channels`        | `uint32_t` | interleaved PCM channel 數 |
-| `bits_per_sample` | `uint32_t` | 每個 PCM sample 的 bit 數     |
+| Field             | Type       | Meaning                          |
+| ----------------- | ---------- | -------------------------------- |
+| `sample_rate`     | `uint32_t` | Samples per second               |
+| `channels`        | `uint32_t` | Interleaved PCM channel count    |
+| `bits_per_sample` | `uint32_t` | Bits per PCM sample              |
 
-每個 audio frame 的有效資料長度由 `gvfg_audio_frame_t.data_size` 提供。
+The valid data length of each audio frame is given by `gvfg_audio_frame_t.data_size`.
 
 ### 1.15 `gvfg_audio_frame_t`
 
-由 `gvfg_read_channel_audio_frame()` 填入，也是稍後傳給
-`gvfg_release_channel_audio_frame()` 的 audio frame descriptor。
+Filled by `gvfg_read_channel_audio_frame()`; it is also the audio frame descriptor later passed to
+`gvfg_release_channel_audio_frame()`.
 
-| 欄位                | 型別             | 說明                                        |
-| ----------------- | -------------- | ----------------------------------------- |
-| `data`            | `const void *` | 借用的 interleaved PCM；release 或 stop 後失效    |
-| `data_size`       | `uint64_t`     | 此 frame 的有效 PCM byte 數                    |
-| `sample_rate`     | `uint32_t`     | 每秒 sample 數                               |
-| `channels`        | `uint32_t`     | interleaved PCM channel 數                 |
-| `bits_per_sample` | `uint32_t`     | 每個 PCM sample 的 bit 數                     |
-| `frame_id`        | `uint64_t`     | SDK 成功交付序號；每次 channel Start 從 1 重新開始      |
-| `timestamp_ns`    | `uint64_t`     | SDK 交付時間；與 video 共用 monotonic clock，單位 ns |
+| Field             | Type           | Meaning                                                          |
+| ----------------- | -------------- | ---------------------------------------------------------------- |
+| `data`            | `const void *` | Borrowed interleaved PCM; invalid after release or stop          |
+| `data_size`       | `uint64_t`     | Valid PCM bytes in this frame                                    |
+| `sample_rate`     | `uint32_t`     | Samples per second                                               |
+| `channels`        | `uint32_t`     | Interleaved PCM channel count                                    |
+| `bits_per_sample` | `uint32_t`     | Bits per PCM sample                                              |
+| `frame_id`        | `uint64_t`     | SDK delivery sequence number; restarts at 1 on every channel start |
+| `timestamp_ns`    | `uint64_t`     | SDK delivery time in ns; shares the monotonic clock with video   |
 
-與 video 相同，每個 channel 同時只能持有一個 audio frame；release 以
-`data + frame_id` 確認目前 held frame。
+As with video, each channel holds at most one audio frame at a time; release identifies the held
+frame by `data + frame_id`.
 
-Video/audio 的 `timestamp_ns` 可在同一 process/session 內直接比較。它代表 SDK
-交付時間，不代表訊號來源端產生 frame 的時間。
+Video and audio `timestamp_ns` values can be compared directly within the same process/session. They
+represent SDK delivery time, not the time the frame was produced at the signal source.
 
 ### 1.16 `gvfg_gpu_output_format_t`
 
-| 成員                        | 值   | 說明                                                         |
-| ------------------------- | ---:| ---------------------------------------------------------- |
-| `GVFG_GPU_OUTPUT_BGRA8`   | 1   | DXGI `B8G8R8A8_UNORM` byte layout，alpha 為 255              |
-| `GVFG_GPU_OUTPUT_RGB10A2` | 2   | DXGI `R10G10B10A2_UNORM` packed `uint32_t`，alpha 為 3       |
-| `GVFG_GPU_OUTPUT_NV12`    | 3   | 8-bit BT.709 limited-range 4:2:0；Y plane 後接 interleaved UV |
+| Member                    | Value | Meaning                                                          |
+| ------------------------- | ---:| ------------------------------------------------------------------ |
+| `GVFG_GPU_OUTPUT_BGRA8`   | 1   | DXGI `B8G8R8A8_UNORM` byte layout, alpha 255                       |
+| `GVFG_GPU_OUTPUT_RGB10A2` | 2   | DXGI `R10G10B10A2_UNORM` packed `uint32_t`, alpha 3                |
+| `GVFG_GPU_OUTPUT_NV12`    | 3   | 8-bit BT.709 limited-range 4:2:0; Y plane followed by interleaved UV |
 
 ### 1.17 `gvfg_gpu_output_buffer_t`
 
-由 caller 建立並傳給 `gvfg_gpu_convert_to_buffer()`。
+Created by the caller and passed to `gvfg_gpu_convert_to_buffer()`.
 
-| 欄位             | 型別         | 說明                                              |
-| -------------- | ---------- | ----------------------------------------------- |
-| `data`         | `void *`   | Caller-owned destination buffer，不可為 NULL        |
-| `data_size`    | `uint64_t` | Destination buffer 可用 byte 數                    |
-| `row_bytes`    | `int`      | Destination stride；NV12 的 Y/UV plane 共用此 stride |
-| `pixel_format` | `int`      | 要求的 `gvfg_gpu_output_format_t` 值                |
+| Field          | Type       | Meaning                                                   |
+| -------------- | ---------- | --------------------------------------------------------- |
+| `data`         | `void *`   | Caller-owned destination buffer; must not be NULL         |
+| `data_size`    | `uint64_t` | Usable bytes in the destination buffer                    |
+| `row_bytes`    | `int`      | Destination stride; NV12 Y and UV planes share it         |
+| `pixel_format` | `int`      | Requested `gvfg_gpu_output_format_t` value                |
 
-Caller 必須確認尺寸乘法沒有 overflow，並在 conversion 返回前保持 destination 有效。
-呼叫流程見 [使用手冊：GPU 轉換範例](../GVFG_CUSTOMER_API.md#gpu-轉換範例)。
+The caller must check that the size multiplication does not overflow and keep the destination valid
+until the conversion returns. For the calling sequence, see
+[Guide: GPU conversion example](../GVFG_CUSTOMER_API.md#gpu-conversion-example).
 
 ### 1.18 `gvfg_event_type_t`
 
-| 成員                                | 值   | 說明                  |
-| --------------------------------- | ---:| ------------------- |
-| `GVFG_EVENT_UNKNOWN`              | 0   | 未知事件；正常流程不應依賴此值     |
-| `GVFG_EVENT_VIDEO_FORMAT_CHANGED` | 1   | 輸入 video format 已變更 |
-| `GVFG_EVENT_VIDEO_INPUT_PLUGIN`   | 2   | Video input 已連接     |
-| `GVFG_EVENT_VIDEO_INPUT_UNPLUG`   | 3   | Video input 已中斷     |
+| Member                            | Value | Meaning                                       |
+| --------------------------------- | ---:| --------------------------------------------- |
+| `GVFG_EVENT_UNKNOWN`              | 0   | Unknown event; normal flows should not rely on it |
+| `GVFG_EVENT_VIDEO_FORMAT_CHANGED` | 1   | Input video format changed                    |
+| `GVFG_EVENT_VIDEO_INPUT_PLUGIN`   | 2   | Video input connected                         |
+| `GVFG_EVENT_VIDEO_INPUT_UNPLUG`   | 3   | Video input disconnected                      |
 
-SDK 會建立並管理完整的 channel event 集合；使用者直接透過
-`gvfg_poll_channel_event()` 接收。
+The SDK creates and manages the complete set of channel events; applications receive them through
+`gvfg_poll_channel_event()`.
 
 ### 1.19 `gvfg_handle`
 
@@ -249,39 +256,59 @@ SDK 會建立並管理完整的 channel event 集合；使用者直接透過
 typedef struct gvfg_handle_t *gvfg_handle;
 ```
 
-只能由 `gvfg_create()` 建立、由 `gvfg_destroy()` 銷毀；caller
-不可取得、配置或修改其內部內容。
+Created only by `gvfg_create()` and destroyed only by `gvfg_destroy()`; the caller must not access,
+allocate, or modify its contents.
 
-### 1.20 `gvfg_channel_osd_config_t` 與 `gvfg_osd_font_list_t`
+### 1.20 `gvfg_hdmi_info_t`
 
-使用 OSD 時請包含 `gvfg_osd.h`，連結 `gvfg_osd.lib`（MinGW 使用 `libgvfg_osd.dll.a`），並隨應用程式部署同一次 SDK 建置的 `gvfg_osd.dll` 和 `gvfg.dll`。一般擷取只需連結 `gvfg.dll` 對應的 import library。
+Filled by `gvfg_get_channel_hdmi_info()`.
 
-```c
-typedef struct gvfg_channel_osd_config_t {
-    const char *text;
-    const char *font_family;
-    uint32_t font_size_px;
-    uint32_t color_rgb;
-    int32_t x;
-    int32_t y;
-} gvfg_channel_osd_config_t;
+| Field                   | Type       | Meaning                                                         |
+| ----------------------- | ---------- | --------------------------------------------------------------- |
+| `connected`             | `int`      | Non-zero when the HDMI video signal is locked                   |
+| `width`, `height`       | `uint32_t` | Source width and height in pixels                               |
+| `fps`                   | `uint32_t` | Frames per second, for example `60`                             |
+| `color_format`          | `uint32_t` | HDMI color format code                                          |
+| `color_space`           | `uint32_t` | HDMI color space and range code                                 |
+| `bit_depth`             | `uint32_t` | Source bit depth; may differ from the DMA output bit depth      |
+| `fps_name[24]`          | `char[24]` | Decimal text of `fps` without a unit, for example `"60"`        |
+| `color_format_name[24]` | `char[24]` | For example `RGB`, `YUV 4:2:2`, `YUV 4:4:4`, `YUV 4:2:0`; `Unknown` otherwise |
+| `color_space_name[32]`  | `char[32]` | For example `YUV 709`, `BT.2020 RGB`, `RGB (Limited)`; `Unknown` otherwise |
 
-typedef struct gvfg_osd_font_list_t {
-    uint32_t count;
-    const char *const *names;
-} gvfg_osd_font_list_t;
-```
+### 1.21 `gvfg_hdmi_audio_info_t`
 
-`text` 為 NUL 結尾的 1–32 字元可列印 ASCII；`font_family` 為 NUL 結尾的 UTF-8
-已安裝字型家族名稱。Set 返回前複製兩個字串。字串須以 NUL 結尾。
-`font_size_px` 必須非零；`color_rgb` 為 `0x00RRGGBB`；`x/y` 是文字框左上角影像座標。
-字型清單由 SDK 管理，客戶不能修改或 free，使用期限與完整行為見第 2.26 節。
+Filled by `gvfg_get_channel_hdmi_audio_info()`.
 
-## 2. GVFG API 函式
+| Field                       | Type       | Meaning                                                        |
+| --------------------------- | ---------- | -------------------------------------------------------------- |
+| `connected`                 | `int`      | Non-zero when the HDMI audio signal is locked                  |
+| `sample_frequency`          | `uint32_t` | HDMI audio sample-frequency code, not a value in Hz            |
+| `bits_per_sample`           | `uint32_t` | Bits per sample                                                |
+| `channels`                  | `uint32_t` | Number of audio channels                                       |
+| `format`                    | `uint32_t` | HDMI audio format code                                         |
+| `sample_frequency_name[24]` | `char[24]` | For example `48 kHz`, `96 kHz`, `HBR`; `Unknown` otherwise     |
+| `format_name[24]`           | `char[24]` | For example `Linear PCM`, `AC-3`, `Compressed Audio`; `Unknown` otherwise |
 
-說明 `gvfg_capture.h` 的所有公開函式。
+When `connected == 0`, only the numeric fields are filled and both name fields stay empty.
 
-函式參數方向以 `[in]`、`[out]` 與 `[in, out]` 標示：`[in]` 由 caller 提供， `[out]` 由函式寫入，`[in, out]` 則同時包含 caller 必須先設定的輸入欄位與函式寫回的結果。
+### 1.22 `gvfg_chip_info_t`
+
+Filled by `gvfg_get_chip_info()`.
+
+| Field          | Type       | Meaning                                                  |
+| -------------- | ---------- | -------------------------------------------------------- |
+| `version_date` | `uint32_t` | Chip version date; read its hexadecimal digits as `YYYYMMDD` |
+| `version_time` | `uint32_t` | Chip version time; read its hexadecimal digits as `HHMMSS`   |
+
+For example, `0x20261113` and `0x174645` represent `2026-11-13 17:46:45`.
+
+## 2. GVFG API functions
+
+This section describes every public function in `gvfg_capture.h`.
+
+Parameter directions are marked `[in]`, `[out]`, and `[in, out]`: `[in]` is provided by the caller,
+`[out]` is written by the function, and `[in, out]` contains input fields the caller must set as well
+as results written back by the function.
 
 ### 2.1 `gvfg_enumerate_devices`
 
@@ -290,14 +317,15 @@ int gvfg_enumerate_devices(/* [out] */ gvfg_device_info_t *out_devices,
                            /* [in] */ int max_devices);
 ```
 
-參數：
+Parameters:
 
-- `out_devices`：接收裝置資料的陣列；只查數量時傳 `NULL`。
-- `max_devices`：陣列可容納的項目數；超過 `GVFG_MAX_DEVICES` 會被截斷。當
-  `out_devices == NULL` 時應傳 0。
+- `out_devices`: array that receives device entries; pass `NULL` to query the count only.
+- `max_devices`: number of entries the array can hold; values larger than `GVFG_MAX_DEVICES` are
+  clamped. Pass 0 when `out_devices == NULL`.
 
-回傳值：有提供 output array 時為實際寫入數量；只查數量時為可用裝置數；沒有裝置
-時為 0。此函式回傳數量，不回傳 `gvfg_status_t`。
+Return value: the number of entries written when an output array is provided; the number of
+available devices when only the count is queried; 0 when there is no device. This function returns a
+count, not a `gvfg_status_t`.
 
 ### 2.2 `gvfg_create`
 
@@ -305,9 +333,9 @@ int gvfg_enumerate_devices(/* [out] */ gvfg_device_info_t *out_devices,
 gvfg_status_t gvfg_create(/* [out] */ gvfg_handle *out_handle);
 ```
 
-- `out_handle`：接收新 handle，不可為 NULL。
-- 成功：`GVFG_OK`，handle 處於 closed 狀態。
-- 失敗：`GVFG_EINVAL`（output pointer 為 NULL）。
+- `out_handle`: receives the new handle; must not be NULL.
+- Success: `GVFG_OK`; the handle starts in the closed state.
+- Failure: `GVFG_EINVAL` (the output pointer is NULL).
 
 ### 2.3 `gvfg_destroy`
 
@@ -315,8 +343,9 @@ gvfg_status_t gvfg_create(/* [out] */ gvfg_handle *out_handle);
 gvfg_status_t gvfg_destroy(/* [in] */ gvfg_handle handle);
 ```
 
-- `handle`：`gvfg_create()` 回傳的 handle；可為 NULL。
-- 回傳：`GVFG_OK`。若仍在 running，SDK 會先停止。返回後 handle 不得再使用。
+- `handle`: handle returned by `gvfg_create()`; may be NULL.
+- Returns `GVFG_OK`. If capture is still running, the SDK stops it first. Do not use the handle after
+  this call.
 
 ### 2.4 `gvfg_open_channel`
 
@@ -326,14 +355,13 @@ gvfg_status_t gvfg_open_channel(/* [in] */ gvfg_handle handle,
                                 /* [in] */ int channel_index);
 ```
 
-- `handle`：已建立的 session handle。
-- `device_index`：`gvfg_enumerate_devices()` 結果中的 zero-based 陣列位置。
-- `channel_index`：`GVFG_CHANNEL_0` 或 `GVFG_CHANNEL_1`。
-- 可能回傳：`GVFG_OK`、`GVFG_EINVAL`、`GVFG_ENODEV`、`GVFG_ESTATE`、
-  `GVFG_EBUSY`、`GVFG_EIO`。
+- `handle`: an existing session handle.
+- `device_index`: zero-based position in the `gvfg_enumerate_devices()` result.
+- `channel_index`: `GVFG_CHANNEL_0` or `GVFG_CHANNEL_1`.
+- May return `GVFG_OK`, `GVFG_EINVAL`, `GVFG_ENODEV`, `GVFG_ESTATE`, `GVFG_EBUSY`, or `GVFG_EIO`.
 
-對同一 handle 可分別 open CH0、CH1。已開啟任一 channel 後，不可使用同一 handle
-切換至其他 device index。
+CH0 and CH1 can each be opened on the same handle. Once any channel is open, the same handle cannot
+switch to a different device index.
 
 ### 2.5 `gvfg_get_channel_sdi_info`
 
@@ -344,34 +372,39 @@ gvfg_status_t gvfg_get_channel_sdi_info(
     /* [out] */ gvfg_sdi_info_t *out_info);
 ```
 
-- `handle`：已 open 指定 channel 的 session。
-- `channel_index`：要查詢的 `GVFG_CHANNEL_0` 或 `GVFG_CHANNEL_1`。
-- `out_info`：接收 SDI 詳細資訊，不可為 NULL。
-- `GVFG_OK`：查詢成功。
-- `GVFG_EINVAL`：handle 或 output pointer 為 NULL，或 channel index 無效。
-- `GVFG_ESTATE`：指定 channel 尚未 open。
-- 裝置查詢失敗時可能回傳 `GVFG_EIO`。
+- `handle`: session on which the channel is open.
+- `channel_index`: `GVFG_CHANNEL_0` or `GVFG_CHANNEL_1` to query.
+- `out_info`: receives detailed SDI information; must not be NULL.
+- `GVFG_OK`: query succeeded.
+- `GVFG_EINVAL`: handle or output pointer is NULL, or the channel index is invalid.
+- `GVFG_ESTATE`: the channel is not open.
+- May return `GVFG_EIO` if the device query fails.
 
-### HDMI 輸入資訊與晶片版本
+### 2.6 HDMI input information, HDMI audio information, and chip version
 
 ```c
 gvfg_status_t gvfg_get_channel_hdmi_info(
-    gvfg_handle handle, int channel_index, gvfg_hdmi_info_t *out_info);
-gvfg_status_t gvfg_get_chip_info(gvfg_handle handle, gvfg_chip_info_t *out_info);
+    /* [in] */ gvfg_handle handle,
+    /* [in] */ int channel_index,
+    /* [out] */ gvfg_hdmi_info_t *out_info);
+gvfg_status_t gvfg_get_channel_hdmi_audio_info(
+    /* [in] */ gvfg_handle handle,
+    /* [in] */ int channel_index,
+    /* [out] */ gvfg_hdmi_audio_info_t *out_info);
+gvfg_status_t gvfg_get_chip_info(
+    /* [in] */ gvfg_handle handle,
+    /* [out] */ gvfg_chip_info_t *out_info);
 ```
 
-- 以 `gvfg_get_channel_signal_status()` 的 `video_interface` 選擇 SDI 或 HDMI 查詢。
-  HDMI 查詢要求指定 channel 已 open，回傳來源鎖定狀態、寬高、FPS、色彩格式、
-  色彩空間及位深。來源位深與 DMA 輸出位深可不同。
-- HDMI 的 `fps_name`、`color_format_name` 和 `color_space_name` 可直接顯示。
-  HDMI 的 `fps` 是每秒幀數，例如 `60`，`fps_name` 是對應的十進位文字 `"60"`。
-  色彩名稱範例為 `YUV 4:2:2` 和 `BT.2020 RGB (Limited)`。
-- 晶片版本屬於裝置，只需同一 handle 至少有一個 channel 已 open。
-  日期與時間保留原始 32-bit 數值，將十六進位數字分別讀作 `YYYYMMDD` 和 `HHMMSS`。
-  例如 `0x20261113`、`0x174645` 顯示為 `2026-11-13 17:46:45`。
-- 兩支 API 都要求非 NULL 的 handle 和輸出指標，否則回傳 `GVFG_EINVAL`。
-  查詢所需的 channel 尚未 open 時回傳 `GVFG_ESTATE`。
-  只有回傳 `GVFG_OK` 時才可使用輸出資料。
+- Use the `video_interface` from `gvfg_get_channel_signal_status()` to choose the SDI or HDMI query.
+- The HDMI video and HDMI audio queries require the channel to be open; see sections 1.20 and 1.21
+  for the fields.
+- The chip version belongs to the device; at least one channel on the handle must be open. See
+  section 1.22 for the fields.
+- `GVFG_EINVAL`: handle or output pointer is NULL, or the channel index is invalid.
+- `GVFG_ESTATE`: the channel required for the query is not open.
+- May return `GVFG_EIO` or another `GVFG_E*` status if the device query fails.
+- The output struct is cleared on entry; use the output only when the call returns `GVFG_OK`.
 
 ```c
 #include <inttypes.h>
@@ -393,7 +426,7 @@ void print_chip_info(gvfg_handle handle)
 }
 ```
 
-### 2.6 Zero-copy mode selection
+### 2.7 Zero-copy mode selection
 
 ```c
 gvfg_status_t gvfg_set_channel_zero_copy_enabled(/* [in] */ gvfg_handle handle,
@@ -404,16 +437,18 @@ gvfg_status_t gvfg_get_channel_zero_copy_enabled(/* [in] */ gvfg_handle handle,
                                                  /* [out] */ int *out_enabled);
 ```
 
-- `set` 只能在 `gvfg_create()` 後、指定 channel open 前呼叫。
-- `enabled` 只接受 0（copy）或 1（zero-copy）；每個 channel 預設為 0。
-- 指定 channel 已 open 時呼叫 `set` 會回傳 `GVFG_ESTATE`；不影響另一條 channel。
-- `get` 可查詢指定 channel 的模式；`out_enabled` 不可為 NULL。
-- Zero-copy mode 的 `frame.data` 是借用的 pointer；仍必須以相同 descriptor
-  呼叫 `gvfg_release_channel_frame()`，且每個 channel 同時最多持有一張 frame。
-- 此設定控制原生 frame 的擷取方式。OSD 等 SDK 處理可能交付 SDK-owned output
-  buffer；caller 的 read／release 流程相同。
+- Call `set` only after `gvfg_create()` and before the channel is opened.
+- `enabled` accepts only 0 (copy) or 1 (zero-copy); each channel defaults to 0.
+- Calling `set` when the channel is already open returns `GVFG_ESTATE`; the other channel is not
+  affected.
+- `get` queries the channel's mode; `out_enabled` must not be NULL.
+- In zero-copy mode `frame.data` is a borrowed pointer; you must still call
+  `gvfg_release_channel_frame()` with the same descriptor, and each channel holds at most one frame
+  at a time.
+- This setting controls how native frames are acquired. SDK processing such as OSD may deliver an
+  SDK-owned output buffer; the caller's read/release flow is the same.
 
-### 2.7 `gvfg_set_channel_video_format`
+### 2.8 `gvfg_set_channel_video_format`
 
 ```c
 gvfg_status_t gvfg_set_channel_video_format(/* [in] */ gvfg_handle handle,
@@ -421,12 +456,12 @@ gvfg_status_t gvfg_set_channel_video_format(/* [in] */ gvfg_handle handle,
                                             /* [in] */ gvfg_pixel_format_t format);
 ```
 
-- 支援 `GVFG_PIXFMT_YUY2` 與 `GVFG_PIXFMT_Y210`。
-- Channel 必須已 open，且 capture 必須尚未 start 或已 stop。
-- 同一 handle 同時只能有一個 channel 選擇 Y210；衝突的要求回傳 `GVFG_EBUSY`。
-- YUY2 對應 8-bit color depth，Y210 對應 10-bit。
+- Supports `GVFG_PIXFMT_YUY2` and `GVFG_PIXFMT_Y210`.
+- The channel must be open, and capture must not have started or must have been stopped.
+- Only one channel on a handle can select Y210 at a time; a conflicting request returns `GVFG_EBUSY`.
+- YUY2 corresponds to 8-bit color depth and Y210 to 10-bit.
 
-### 2.8 Audio capture selection and frame ownership
+### 2.9 Audio capture selection and frame ownership
 
 ```c
 gvfg_status_t gvfg_set_channel_audio_enabled(/* [in] */ gvfg_handle handle,
@@ -444,39 +479,42 @@ gvfg_status_t gvfg_release_channel_audio_frame(/* [in] */ gvfg_handle handle,
                                                /* [in] */ const gvfg_audio_frame_t *frame);
 ```
 
-- 預設只擷取 video。CH0 可在 start 前用 `gvfg_set_channel_audio_enabled()`
-  啟用 audio。
-- `gvfg_start_channel()` 會依 audio enabled 狀態開始 video-only 或 video + audio capture。
-- `gvfg_read_channel_audio_frame()` 取得下一個 PCM frame 並交付借用的
-  descriptor。使用完成後必須呼叫 `gvfg_release_channel_audio_frame()`。
-- 未 release 前再次 read 會回傳 `GVFG_ESTATE`。
-- `out_frame` 為 NULL 或 release token 被修改時回傳 `GVFG_EINVAL`。
-- `timeout_ms` 遵循其他 read API：`0` 不等待，`GVFG_TIMEOUT_INFINITE` 無限等待，
-  超時回傳 `GVFG_ETIMEOUT`。
-- Video 與 audio 應由不同 worker thread read；同一 channel 不可同時執行兩個
-  audio read。
-- Stop/close 後 descriptor 立即失效；要跨越 release/stop 保存 PCM 必須先複製。
+- By default only video is captured. On CH0, enable audio with `gvfg_set_channel_audio_enabled()`
+  before start.
+- `gvfg_start_channel()` starts video-only or video + audio capture according to the audio setting.
+- `gvfg_read_channel_audio_frame()` gets the next PCM frame and hands over a borrowed descriptor. Call
+  `gvfg_release_channel_audio_frame()` when you are done with it.
+- Reading again before release returns `GVFG_ESTATE`.
+- A NULL `out_frame` or a modified release token returns `GVFG_EINVAL`.
+- `timeout_ms` follows the other read APIs: `0` does not wait, `GVFG_TIMEOUT_INFINITE` waits
+  indefinitely, and a timeout returns `GVFG_ETIMEOUT`.
+- Read video and audio on separate worker threads; do not run two audio reads on the same channel
+  concurrently.
+- The descriptor becomes invalid immediately after stop/close; copy the PCM if it must survive
+  release or stop.
 
-### 2.9 `gvfg_start_channel`
+### 2.10 `gvfg_start_channel`
 
 ```c
 gvfg_status_t gvfg_start_channel(/* [in] */ gvfg_handle handle,
                                  /* [in] */ int channel_index);
 ```
 
-- `handle`：已成功 open 的 session handle。
-- `GVFG_OK`：開始擷取，或 channel 已經 running。
-- `GVFG_EINVAL`：handle 為 NULL。
-- `GVFG_ESTATE`：尚未 open 裝置。
-- `GVFG_ETIMEOUT`：本次 Start 的即時 signal query 顯示沒有 lock；channel 不會進入 running。
-- `GVFG_EBUSY`：裝置或 capture resource 正在使用中。
-- `GVFG_EIO`：capture 啟動或 I/O 失敗。
+- `handle`: a session handle that has been opened successfully.
+- `GVFG_OK`: capture started, or the channel is already running.
+- `GVFG_EINVAL`: handle is NULL.
+- `GVFG_ESTATE`: no device is open.
+- `GVFG_ETIMEOUT`: the live signal query for this start shows no lock; the channel does not enter
+  running.
+- `GVFG_EBUSY`: the device or capture resource is in use.
+- `GVFG_EIO`: capture start or I/O failure.
 
-Channel 從 stopped 開始新的 running session 時會執行一次新的 signal query，不沿用
-停止前的 signal cache。對已 running 的 channel 再次呼叫 Start 會直接回傳 `GVFG_OK`，
-不會重新查詢訊號。無訊號時 Application 應等待輸入恢復後再次呼叫 Start。
+When a channel starts a new running session from stopped, it runs a fresh signal query instead of
+reusing the signal cache from before the stop. Calling start again on a running channel returns
+`GVFG_OK` directly without querying the signal again. With no signal, the application should wait
+for the input to return and then call start again.
 
-### 2.10 `gvfg_read_channel_frame`
+### 2.11 `gvfg_read_channel_frame`
 
 ```c
 gvfg_status_t gvfg_read_channel_frame(/* [in] */ gvfg_handle handle,
@@ -485,20 +523,23 @@ gvfg_status_t gvfg_read_channel_frame(/* [in] */ gvfg_handle handle,
                                       /* [in] */ uint32_t timeout_ms);
 ```
 
-- `handle`：running session。
-- `out_frame`：接收 frame descriptor，不可為 NULL；呼叫前建議清零。
-- `timeout_ms`：0 為 non-blocking；`GVFG_TIMEOUT_INFINITE` 為無限等待；其他值為毫秒。
-- `GVFG_OK`：成功取得 frame，caller 現在持有一個必須 release 的 token。
-- `GVFG_EINVAL`：handle 或 output pointer 為 NULL。
-- `GVFG_ESTATE`：未 running、已有 held frame、已有另一個 read，或 read 期間被 stop（包含 stop 後又重新 start；此時不會交出 stop 前的 frame）。
-- `GVFG_ETIMEOUT`：期限內沒有 frame。
-- `GVFG_EBUSY` 表示 capture resource 正在使用中；`GVFG_EIO` 表示 capture 或 I/O 失敗；
-  `GVFG_ENOTSUP` 表示 SDK 不支援該格式。
+- `handle`: a running session.
+- `out_frame`: receives the frame descriptor; must not be NULL. Clear it before the call.
+- `timeout_ms`: 0 is non-blocking; `GVFG_TIMEOUT_INFINITE` waits indefinitely; other values are in
+  milliseconds.
+- `GVFG_OK`: a frame was received, and the caller now holds a token that must be released.
+- `GVFG_EINVAL`: handle or output pointer is NULL.
+- `GVFG_ESTATE`: not running, a frame is already held, another read is in progress, or the channel
+  was stopped during the read (including a stop followed by a new start; a frame from before the
+  stop is never delivered).
+- `GVFG_ETIMEOUT`: no frame within the time limit.
+- `GVFG_EBUSY` means the capture resource is in use; `GVFG_EIO` means a capture or I/O failure;
+  `GVFG_ENOTSUP` means the SDK does not support the format.
 
-Copy mode 與 zero-copy mode 都會回傳借用的 frame buffer。兩者的 pointer 都只保證
-有效到對應的 `gvfg_release_channel_frame()`。
+Both copy mode and zero-copy mode return a borrowed frame buffer. In both cases the pointer is only
+guaranteed valid until the matching `gvfg_release_channel_frame()`.
 
-### 2.11 `gvfg_release_channel_frame`
+### 2.12 `gvfg_release_channel_frame`
 
 ```c
 gvfg_status_t gvfg_release_channel_frame(/* [in] */ gvfg_handle handle,
@@ -506,15 +547,15 @@ gvfg_status_t gvfg_release_channel_frame(/* [in] */ gvfg_handle handle,
                                          /* [in] */ const gvfg_frame_t *frame);
 ```
 
-- `handle`：取得該 frame 的同一個 handle。
-- `frame`：`gvfg_read_channel_frame()` 原封不動回傳的完整 descriptor。
-- `GVFG_OK`：成功歸還 frame。
-- 即使輸入訊號在持有 frame 期間中斷，application 仍應對原本成功取得的 frame
-  呼叫一次 release。
-- `GVFG_EINVAL`：NULL 或 token 內容與 held frame 不符。
-- `GVFG_ESTATE`：channel 未開啟，或目前沒有可 release 的 held frame。
+- `handle`: the same handle that read the frame.
+- `frame`: the complete descriptor returned unchanged by `gvfg_read_channel_frame()`.
+- `GVFG_OK`: the frame was returned.
+- Even if the input signal drops while the frame is held, the application should still release each
+  frame it read successfully once.
+- `GVFG_EINVAL`: NULL, or the token does not match the held frame.
+- `GVFG_ESTATE`: the channel is not open, or no frame is currently held.
 
-### 2.12 `gvfg_gpu_convert_to_buffer`
+### 2.13 `gvfg_gpu_convert_to_buffer`
 
 ```c
 gvfg_status_t gvfg_gpu_convert_to_buffer(
@@ -522,14 +563,14 @@ gvfg_status_t gvfg_gpu_convert_to_buffer(
     /* [in] */ const gvfg_gpu_output_buffer_t *output);
 ```
 
-- `source`：有效的 YUY2/Y210 frame；若來自 read，必須尚未 release。
-- `output`：caller 填好的 destination descriptor。
-- `GVFG_OK`：同步轉換及 copy 完成。
-- `GVFG_EINVAL`：NULL、尺寸、stride、buffer size、奇偶尺寸或 overflow 錯誤。
-- `GVFG_ENOTSUP`：input/output format 不支援。
-- `GVFG_EIO`：D3D/GPU resource、dispatch 或 readback 失敗。
+- `source`: a valid YUY2/Y210 frame; if it came from read, it must not be released yet.
+- `output`: the destination descriptor filled in by the caller.
+- `GVFG_OK`: synchronous conversion and copy completed.
+- `GVFG_EINVAL`: NULL, size, stride, buffer size, odd/even size, or overflow error.
+- `GVFG_ENOTSUP`: input or output format not supported.
+- `GVFG_EIO`: D3D/GPU resource, dispatch, or readback failure.
 
-### 2.13 `gvfg_gpu_convert_to_bgra8`
+### 2.14 `gvfg_gpu_convert_to_bgra8`
 
 ```c
 gvfg_status_t gvfg_gpu_convert_to_bgra8(
@@ -539,13 +580,13 @@ gvfg_status_t gvfg_gpu_convert_to_bgra8(
     /* [in] */ int row_bytes);
 ```
 
-- `source`：有效且尚未 release 的 YUY2/Y210 frame。
-- `destination`：caller-owned BGRA8 buffer。
-- `destination_size`：buffer byte 數，至少 `row_bytes * source->height`。
-- `row_bytes`：destination stride，至少 `source->width * 4`。
-- 回傳狀態與通用 GPU conversion 相同。
+- `source`: a valid YUY2/Y210 frame that has not been released.
+- `destination`: caller-owned BGRA8 buffer.
+- `destination_size`: buffer size in bytes, at least `row_bytes * source->height`.
+- `row_bytes`: destination stride, at least `source->width * 4`.
+- Return statuses are the same as for the generic GPU conversion.
 
-### 2.14 `gvfg_gpu_convert_to_rgb10a2`
+### 2.15 `gvfg_gpu_convert_to_rgb10a2`
 
 ```c
 gvfg_status_t gvfg_gpu_convert_to_rgb10a2(
@@ -555,10 +596,11 @@ gvfg_status_t gvfg_gpu_convert_to_rgb10a2(
     /* [in] */ int row_bytes);
 ```
 
-參數與 BGRA8 wrapper 相同，但 destination layout 是 packed RGB10A2；每列仍至少
-`source->width * 4` bytes。回傳狀態與通用 GPU conversion 相同。
+Parameters are the same as for the BGRA8 wrapper, but the destination layout is packed RGB10A2;
+each row still needs at least `source->width * 4` bytes. Return statuses are the same as for the
+generic GPU conversion.
 
-### 2.15 `gvfg_gpu_convert_to_nv12`
+### 2.16 `gvfg_gpu_convert_to_nv12`
 
 ```c
 gvfg_status_t gvfg_gpu_convert_to_nv12(
@@ -568,13 +610,13 @@ gvfg_status_t gvfg_gpu_convert_to_nv12(
     /* [in] */ int row_bytes);
 ```
 
-- `source`：有效且尚未 release 的 YUY2/Y210 frame；width、height 必須為偶數。
-- `destination`：caller-owned NV12 buffer。
-- `destination_size`：至少 `row_bytes * (height + height / 2)`。
-- `row_bytes`：Y 與 UV plane 共用的 stride，至少為 `width`。
-- 回傳狀態與通用 GPU conversion 相同。
+- `source`: a valid YUY2/Y210 frame that has not been released; width and height must be even.
+- `destination`: caller-owned NV12 buffer.
+- `destination_size`: at least `row_bytes * (height + height / 2)`.
+- `row_bytes`: stride shared by the Y and UV planes, at least `width`.
+- Return statuses are the same as for the generic GPU conversion.
 
-### 2.16 `gvfg_poll_channel_event`
+### 2.17 `gvfg_poll_channel_event`
 
 ```c
 gvfg_status_t gvfg_poll_channel_event(/* [in] */ gvfg_handle handle,
@@ -583,37 +625,37 @@ gvfg_status_t gvfg_poll_channel_event(/* [in] */ gvfg_handle handle,
                                       /* [in] */ uint32_t timeout_ms);
 ```
 
-- `handle`：running session。
-- `out_event_type`：接收一個 `gvfg_event_type_t` 事件種類，不可為 NULL。
-- `timeout_ms`：規則與 read 相同。
-- `GVFG_OK`：成功取出一個事件。
-- `GVFG_EINVAL`：handle 或 output pointer 為 NULL。
-- `GVFG_ESTATE`：未 running，或等待時被 stop。
-- `GVFG_ETIMEOUT`：期限內沒有事件。
+- `handle`: a running session.
+- `out_event_type`: receives one `gvfg_event_type_t` event kind; must not be NULL.
+- `timeout_ms`: same rules as read.
+- `GVFG_OK`: one event was taken.
+- `GVFG_EINVAL`: handle or output pointer is NULL.
+- `GVFG_ESTATE`: not running, or stopped while waiting.
+- `GVFG_ETIMEOUT`: no event within the time limit.
 
-### 2.17 `gvfg_stop`
+### 2.18 `gvfg_stop`
 
 ```c
 gvfg_status_t gvfg_stop(/* [in] */ gvfg_handle handle);
 ```
 
-- `handle`：session handle，不可為 NULL。
-- `GVFG_OK`：成功；已經 stopped 也視為成功。
-- `GVFG_EINVAL`：handle 為 NULL。
+- `handle`: session handle; must not be NULL.
+- `GVFG_OK`: success; already stopped also counts as success.
+- `GVFG_EINVAL`: handle is NULL.
 
-此函式會停止 capture、喚醒等待中的 read/poll，並使未 release frame 失效。
+This function stops capture, wakes waiting read/poll calls, and invalidates unreleased frames.
 
-### 2.18 `gvfg_stop_channel`
+### 2.19 `gvfg_stop_channel`
 
 ```c
 gvfg_status_t gvfg_stop_channel(/* [in] */ gvfg_handle handle,
                                 /* [in] */ int channel_index);
 ```
 
-- 只停止指定 channel；`gvfg_stop()` 會停止同一 handle 已開啟的所有 channel。
-- 尚未 open 的 channel 回傳 `GVFG_ESTATE`。
+- Stops only the given channel; `gvfg_stop()` stops every opened channel on the handle.
+- A channel that is not open returns `GVFG_ESTATE`.
 
-### 2.19 `gvfg_get_channel_signal_status`
+### 2.20 `gvfg_get_channel_signal_status`
 
 ```c
 gvfg_status_t gvfg_get_channel_signal_status(
@@ -622,18 +664,18 @@ gvfg_status_t gvfg_get_channel_signal_status(
     /* [out] */ gvfg_signal_status_t *out_status);
 ```
 
-- `handle`：已 open 的 session。
-- `out_status`：接收 signal status，不可為 NULL。
-- `GVFG_OK`：查詢成功；沒有訊號時仍成功，但 `connected == 0`。
-- `GVFG_EINVAL`：handle 或 output pointer 為 NULL。
-- `GVFG_ESTATE`：尚未 open 裝置。
-- Capture I/O 失敗時可能回傳 `GVFG_EIO`。
+- `handle`: an opened session.
+- `out_status`: receives the signal status; must not be NULL.
+- `GVFG_OK`: query succeeded; with no signal it still succeeds, with `connected == 0`.
+- `GVFG_EINVAL`: handle or output pointer is NULL.
+- `GVFG_ESTATE`: no device is open.
+- May return `GVFG_EIO` on capture I/O failure.
 
-Channel 尚未 running 時，此 API 會更新目前的 signal status；running 期間回傳最近一次
-觀察到的狀態。Format changed、input plug-in 與 input unplug event 發生後，後續查詢會
-反映更新後的狀態。
+While the channel is not running, this API refreshes the current signal status; while running, it
+returns the most recently observed state. After a format changed, input plug-in, or input unplug
+event, later queries reflect the updated state.
 
-### 2.20 `gvfg_get_channel_runtime_info`
+### 2.21 `gvfg_get_channel_runtime_info`
 
 ```c
 gvfg_status_t gvfg_get_channel_runtime_info(
@@ -642,45 +684,48 @@ gvfg_status_t gvfg_get_channel_runtime_info(
     /* [out] */ gvfg_runtime_info_t *out_info);
 ```
 
-- `handle`：已 open 或 running 的 session。
-- `out_info`：接收 runtime statistics，不可為 NULL。
-- `GVFG_OK`：查詢成功。
-- `GVFG_EINVAL`：handle 或 output pointer 為 NULL。
-- `GVFG_ESTATE`：指定 channel 尚未 open。
+- `handle`: an opened or running session.
+- `out_info`: receives runtime statistics; must not be NULL.
+- `GVFG_OK`: query succeeded.
+- `GVFG_EINVAL`: handle or output pointer is NULL.
+- `GVFG_ESTATE`: the channel is not open.
 
-### 2.21 `gvfg_get_version`／`gvfg_get_gigabyte_lib_version`
+### 2.22 `gvfg_get_version` / `gvfg_get_gigabyte_lib_version`
 
 ```c
 const char *gvfg_get_version(void);
 const char *gvfg_get_gigabyte_lib_version(void);
 ```
 
-- 回傳目前實際載入的 GVFG runtime DLL 版本，例如 `"3.1.0"`。
-- 回傳值是靜態 null-terminated 字串，caller 不可 free。
-- 可用於 log、問題回報，以及確認 header、DLL 是否來自同一版本。
-- `gvfg_get_gigabyte_lib_version()` 回傳編譯進目前 runtime 的 GigabyteLib 版本常數，
-  不是執行時查詢的 driver／FPGA 版本；同樣是靜態字串，不需要 handle，也不可 free。
+- `gvfg_get_version()` returns the version of the GVFG runtime DLL actually loaded, for example
+  `"3.2.0"`.
+- The return value is a static null-terminated string; the caller must not free it.
+- Use it for logs, problem reports, and to confirm that the header and DLL come from the same
+  version.
+- `gvfg_get_gigabyte_lib_version()` returns the GigabyteLib version constant compiled into the
+  current runtime. It is not a run-time driver/FPGA version query. It is also a static string, needs
+  no handle, and must not be freed.
 
-### 2.22 `gvfg_pixel_format_name`
+### 2.23 `gvfg_pixel_format_name`
 
 ```c
 const char *gvfg_pixel_format_name(/* [in] */ int pixel_format);
 ```
 
-- `pixel_format`：`gvfg_pixel_format_t` 或其他整數值。
-- 回傳：靜態英文字串 `"YUY2"`、`"Y210"` 或 `"UNKNOWN"`。Caller 不可 free。
+- `pixel_format`: a `gvfg_pixel_format_t` or any other integer.
+- Returns the static English string `"YUY2"`, `"Y210"`, or `"UNKNOWN"`. The caller must not free it.
 
-### 2.23 `gvfg_strerror`
+### 2.24 `gvfg_strerror`
 
 ```c
 const char *gvfg_strerror(/* [in] */ gvfg_status_t status);
 ```
 
-- `status`：任一 GVFG status code。
-- 回傳：靜態、null-terminated 英文說明字串；未知值回傳 unknown 類型說明。
-  Caller 不可 free。
+- `status`: any GVFG status code.
+- Returns a static, null-terminated English description; unknown values return an "unknown" style
+  description. The caller must not free it.
 
-### 2.24 `gvfg_get_channel_last_sdk_error_detail`
+### 2.25 `gvfg_get_channel_last_sdk_error_detail`
 
 ```c
 gvfg_status_t gvfg_get_channel_last_sdk_error_detail(/* [in] */ gvfg_handle handle,
@@ -689,31 +734,81 @@ gvfg_status_t gvfg_get_channel_last_sdk_error_detail(/* [in] */ gvfg_handle hand
                                                      /* [in] */ uint32_t out_message_size);
 ```
 
-此函式提供公開 `GVFG_E*` 失敗狀態的補充說明。回傳內容只描述應用程式可採取行動的
-公開錯誤資訊。
+This function adds detail to a public `GVFG_E*` failure status. The content only describes public
+error information the application can act on.
 
-- 複製指定 channel 最近一次 fault 或被拒絕操作的 UTF-8 詳細說明；即使該 channel open 失敗仍可查詢。
-- `gvfg_read_channel_frame()`／`gvfg_poll_channel_event()` 的 timeout、non-blocking 無資料，
-  以及正常 stop 喚醒 waiter 都不會覆寫此內容。
-- 每次呼叫 `gvfg_start_channel()` 時會清除先前保存的錯誤說明。
-- 同一 channel 若被多執行緒同時操作，內容可能被後續錯誤覆蓋；應在失敗後立即取得。
-- `GVFG_EINVAL`：handle/message 為 NULL、channel index 無效，或 buffer size 為 0。
+- Copies the UTF-8 detail of the channel's most recent fault or rejected operation; it can be queried
+  even if opening that channel failed.
+- Timeouts and empty non-blocking results from `gvfg_read_channel_frame()`/`gvfg_poll_channel_event()`,
+  and a normal stop waking a waiter, do not overwrite it.
+- Every call to `gvfg_start_channel()` clears the previously saved detail.
+- If several threads operate on the same channel, a later error may overwrite the detail; query it
+  right after the failure.
+- `GVFG_EINVAL`: handle/message is NULL, the channel index is invalid, or the buffer size is 0.
 
-### 2.25 `gvfg_measure_osd_text`
+## 3. OSD API
+
+OSD is declared in `gvfg_osd.h` (which includes `gvfg_capture.h`), exported by `gvfg_osd.dll`, and
+returns the Capture `gvfg_status_t`. Link `gvfg_osd.lib` (`libgvfg_osd.dll.a` for MinGW) and deploy
+`gvfg_osd.dll` and `gvfg.dll` from the same SDK build with the application. Plain capture only needs
+the import library for `gvfg.dll`.
+
+### 3.1 OSD constants and types
+
+| Constant | Value | Meaning |
+|---|---:|---|
+| `GVFG_OSD_MAX_TEXT_CHARACTERS` | 32 | Maximum printable ASCII characters per OSD slot |
+| `GVFG_OSD_SLOT_COUNT` | 2 | Independent OSD slots per channel |
+
+```c
+typedef struct gvfg_channel_osd_config_t {
+    const char *text;
+    const char *font_family;
+    uint32_t font_size_px;
+    uint32_t color_rgb;
+    int32_t x;
+    int32_t y;
+} gvfg_channel_osd_config_t;
+
+typedef struct gvfg_osd_font_list_t {
+    uint32_t count;
+    const char *const *names;
+} gvfg_osd_font_list_t;
+
+typedef struct gvfg_osd_bitmap_t {
+    const uint8_t *data;
+    uint64_t data_size;
+    uint32_t width;
+    uint32_t height;
+    uint32_t stride;
+} gvfg_osd_bitmap_t;
+```
+
+`text` is NUL-terminated printable ASCII of 1–32 characters; `font_family` is the NUL-terminated
+UTF-8 name of an installed font family. Set copies both strings before it returns.
+`font_size_px` must be non-zero; `color_rgb` is `0x00RRGGBB`; `x/y` are the frame coordinates of the
+text box's top-left corner. The font list is managed by the SDK and must not be modified or freed by
+the customer; see section 3.3 for its lifetime. `gvfg_osd_bitmap_t.data` is owned by the SDK,
+`data_size` is `stride * height`, and `stride` is `width * 4`; see section 3.4 for its lifetime.
+
+### 3.2 `gvfg_measure_osd_text`
 
 ```c
 gvfg_status_t gvfg_measure_osd_text(
-    const gvfg_channel_osd_config_t *config,
-    uint32_t *out_width, uint32_t *out_height);
+    /* [in] */ const gvfg_channel_osd_config_t *config,
+    /* [out] */ uint32_t *out_width,
+    /* [out] */ uint32_t *out_height);
 ```
 
-不需要 capture handle；使用與繪製相同的文字、字型及大小，忽略位置及顏色。
-輸出為保守完整文字框，包含 overhang 與四邊安全邊；失敗時可寫入的輸出歸零。
+Needs no capture handle or device. It uses the same text, font, and size as rendering and ignores
+position and color. The result is a conservative complete text box that includes overhang and a
+one-pixel guard on each edge; the outputs are zeroed on failure. A missing font or invalid input
+returns `GVFG_EINVAL`.
 
-### 2.26 OSD 字型、設定、顯示／隱藏與清除
+### 3.3 OSD fonts, setting, show/hide, and clear
 
 ```c
-gvfg_status_t gvfg_get_osd_fonts(gvfg_osd_font_list_t *out_list);
+gvfg_status_t gvfg_get_osd_fonts(/* [out] */ gvfg_osd_font_list_t *out_list);
 gvfg_status_t gvfg_set_channel_osd(
     gvfg_handle handle, int channel_index, uint32_t osd_index,
     const gvfg_channel_osd_config_t *config);
@@ -723,206 +818,259 @@ gvfg_status_t gvfg_clear_channel_osd(
     gvfg_handle handle, int channel_index, uint32_t osd_index);
 ```
 
-| 項目 | 契約 |
+| Item | Contract |
 |---|---|
-| channel／組別 | Set、visibility、Clear 要求 channel 已 open；`osd_index` 為 0 或 1，重疊時 1 在上方 |
-| `gvfg_get_osd_fonts()` | 不需要 handle；每次重新檢查 Windows 已安裝字型。成功時回傳 `count` 與 UTF-8 `names`，失敗時清單為空 |
-| 清單所有權 | SDK 擁有陣列及字串，caller 不可修改或 free；有效到下一次清單查詢（含失敗呼叫）或 DLL 卸載。長期保存需自行複製；查詢及讀取須由 caller 序列化 |
-| `gvfg_set_channel_osd()` | 設定並顯示一組，返回前複製文字與字型名稱，套用到後續 frame；失敗保留原設定 |
-| 文字／字型 | `text` 為 NUL 結尾的 1–32 個 ASCII 0x20–0x7e；`font_family` 為 NUL 結尾的 UTF-8 已安裝家族名稱。不接受缺少的字型或無效 UTF-8 |
-| 字級／顏色 | `font_size_px` 是非零 em 大小，不等於字形實際墨色高度；normal weight/style/stretch。`color_rgb` 為 0x00RRGGBB，輸出為 BT.709 limited range |
-| 位置／尺寸 | `x/y` 為保守量測文字框左上角，會限制在影像內。框太大時只暫停該組；設定或影像尺寸改變後可恢復，不縮字、截字或換行 |
-| `gvfg_set_channel_osd_visible()` | `visible` 只接受 0／1；隱藏保留設定，顯示不必重新 Set。顯示未設定或已清除的組別回傳 `GVFG_ESTATE` |
-| `gvfg_clear_channel_osd()` | 停用並清除指定組別；之後須重新 Set，不影響另一組 |
-| 設定生命週期 | `gvfg_destroy()` 後不保留設定；應用程式自行保存需要還原的內容 |
+| Channel/slot | Set, visibility, and Clear require the channel to be open; `osd_index` is 0 or 1, and slot 1 is on top where they overlap |
+| `gvfg_get_osd_fonts()` | Needs no handle; rechecks the fonts installed in Windows on every call. On success returns `count` and UTF-8 `names`; on failure the list is empty |
+| List ownership | The SDK owns the array and strings; the caller must not modify or free them. Valid until the next list query (including a failed one) or DLL unload. Copy names you need to keep; the caller must serialize querying and reading |
+| `gvfg_set_channel_osd()` | Configures and shows one slot, copies the text and font name before returning, and applies to subsequent frames; on failure the previous settings are kept |
+| Text/font | `text` is NUL-terminated, 1–32 ASCII characters 0x20–0x7e; `font_family` is the NUL-terminated UTF-8 name of an installed family. Missing fonts and invalid UTF-8 are rejected |
+| Size/color | `font_size_px` is a non-zero em size, not the actual ink height of the glyphs; normal weight/style/stretch. `color_rgb` is 0x00RRGGBB; output uses BT.709 limited range |
+| Position/size | `x/y` is the top-left of the conservatively measured text box and is clamped inside the frame. If the box is too large, only that slot is paused; it resumes after the settings or frame size change. Text is never shrunk, truncated, or wrapped |
+| `gvfg_set_channel_osd_visible()` | `visible` accepts only 0/1; hiding keeps the settings, and showing does not require Set again. Showing a slot that was never set or has been cleared returns `GVFG_ESTATE` |
+| `gvfg_clear_channel_osd()` | Disables and clears the slot; it must be set again afterwards. The other slot is not affected |
+| Settings lifetime | Settings are not kept after `gvfg_destroy()`; the application keeps whatever it needs to restore |
 
-- `GVFG_OK`：呼叫成功；不代表已交付的舊 frame 會改變。
-- `GVFG_EINVAL`：NULL pointer、無效字串／字型／字號／組別／visibility 等參數錯誤。
-- `GVFG_ESTATE`：channel 未 open，或要求顯示未設定的組別。
-- `GVFG_EIO`：量測、配置或其他處理失敗。
+- `GVFG_OK`: the call succeeded; frames already delivered do not change.
+- `GVFG_EINVAL`: NULL pointer, or an invalid string, font, size, slot, or visibility value.
+- `GVFG_ESTATE`: the channel is not open, or a slot that was never set is being shown.
+- `GVFG_EIO`: measurement, allocation, or other processing failure.
 
-完整呼叫流程與程式範例見
-[使用手冊：OSD 呼叫範例](../GVFG_CUSTOMER_API.md#osd-呼叫範例)。
+For the full calling sequence and example, see
+[Guide: OSD example](../GVFG_CUSTOMER_API.md#osd-example).
 
-## 3. Playback 使用的影像型別
+### 3.4 `gvfg_render_osd_frame_bgra`
 
-以下型別直接定義於 `gvfg_playback.h`，使用端不需額外的後端標頭。
-此標頭包含 Playback 的公開型別與操作函式；本節介紹影像型別，播放操作見第 4 節。
+```c
+gvfg_status_t gvfg_render_osd_frame_bgra(
+    /* [in] */ uint32_t video_width,
+    /* [in] */ uint32_t video_height,
+    /* [in] */ const gvfg_channel_osd_config_t *slot0,
+    /* [in] */ const gvfg_channel_osd_config_t *slot1,
+    /* [out] */ gvfg_osd_bitmap_t *out_bitmap);
+```
 
-### 3.1 Preview 型別
+Produces a transparent OSD overlay the same size as the video, for an FPGA or another component to
+composite.
 
-本節說明 Playback 使用的資料型別；操作函式與錯誤碼見第 4 節。
+- Needs no capture handle; `video_width`/`video_height` is the target video size in pixels.
+- The output is top-down BGRA8888 with premultiplied alpha, `stride = width * 4`, and contains no
+  video pixels.
+- Pass NULL for `slot0`/`slot1` to omit that slot; with both NULL the output is fully transparent.
+  Slot 1 is composited over slot 0.
+- `x/y` are frame coordinates clamped inside the frame; a text box larger than the frame skips that
+  slot.
+- The output is valid until the next call to this function on the same thread (including a failed
+  call), thread exit, or DLL unload; copy it before any asynchronous transfer.
+- `GVFG_EINVAL`: invalid arguments or dimensions (including a total byte size above `UINT32_MAX`).
+- `GVFG_EIO`: allocation or rendering failure. On failure the output is empty.
+- This function does not affect the channel's GPU OSD.
 
-`gvfg_preview_pixel_format_t`：
+## 4. Image types used by Playback
 
-| 成員                           | 值   | 說明                                             |
-| ---------------------------- | ---:| ---------------------------------------------- |
-| `GVFG_PREVIEW_PIXFMT_YUY2`   | 1   | Packed 8-bit YUV 4:2:2，Y0 U0 Y1 V0；Capture 格式應明確對應 |
-| `GVFG_PREVIEW_PIXFMT_Y210`   | 2   | Packed 10-bit YUV 4:2:2，16-bit containers |
-| `GVFG_PREVIEW_PIXFMT_GRAY16` | 4   | 每 pixel 一個 16-bit unsigned grayscale component |
-| `GVFG_PREVIEW_PIXFMT_RGBA16` | 5   | 每 pixel 四個 16-bit UNORM component：R、G、B、A      |
-| `GVFG_PREVIEW_PIXFMT_DICOM_YBR_FULL_422` | 6 | 每 pixel pair 四個 16-bit words：Y0、Y1、Cb、Cr，數值依 bit_depth 靠右對齊 |
+The following types are defined directly in `gvfg_playback.h`; no extra backend header is needed.
+That header contains Playback's public types and functions; this section covers the image types, and
+playback operations are in section 5.
 
-`gvfg_preview_frame_t`：
+### 4.1 Preview types
 
-| 欄位                 | 說明                                                     |
-| ------------------ | ------------------------------------------------------ |
-| `data`、`data_size` | Caller-owned frame pointer 與 byte 數                    |
-| `width`、`height`   | Frame pixel 尺寸                                         |
-| `pixel_format`     | `gvfg_preview_pixel_format_t`                          |
-| `bit_depth`        | Frame bit depth                                        |
-| `row_bytes`        | Source row stride，通常對應 `gvfg_frame_t.row_stride_bytes` |
-| `frame_id`         | Frame 識別值，通常對應 `gvfg_frame_t.frame_id`                 |
+This section describes the data types used by Playback; functions and error codes are in section 5.
 
-`gvfg_preview_info_t`：
+`gvfg_preview_pixel_format_t`:
 
-| 欄位                           | 說明                             |
-| ---------------------------- | ------------------------------ |
-| `active`                     | 非 0 表示 preview pipeline 已啟用    |
-| `width`、`height`、`bit_depth` | 最近使用的 frame 資訊                 |
-| `pixel_format[32]`           | Null-terminated 格式名稱           |
-| `adapter_name[160]`          | Null-terminated D3D adapter 名稱 |
-| `adapter_index`              | 使用的 adapter 索引                 |
+| Member                                   | Value | Meaning                                                              |
+| ---------------------------------------- | ---:| ---------------------------------------------------------------------- |
+| `GVFG_PREVIEW_PIXFMT_YUY2`               | 1   | Packed 8-bit YUV 4:2:2, Y0 U0 Y1 V0; map Capture formats explicitly    |
+| `GVFG_PREVIEW_PIXFMT_Y210`               | 2   | Packed 10-bit YUV 4:2:2 in 16-bit containers                           |
+| `GVFG_PREVIEW_PIXFMT_GRAY16`             | 4   | One 16-bit unsigned grayscale component per pixel                      |
+| `GVFG_PREVIEW_PIXFMT_RGBA16`             | 5   | Four 16-bit UNORM components per pixel: R, G, B, A                     |
+| `GVFG_PREVIEW_PIXFMT_DICOM_YBR_FULL_422` | 6   | Four 16-bit words per pixel pair: Y0, Y1, Cb, Cr, right-aligned to bit_depth |
 
-`gvfg_preview_stats_t`：
+`gvfg_preview_frame_t`:
 
-| 欄位                 | 說明                                   |
-| ------------------ | ------------------------------------ |
-| `present_fps`      | 最近五秒成功 Present 的速率                   |
-| `presented_frames` | 成功 Present 的累積 frame 數               |
-| `skipped_presents` | 預覽端略過呈現的累積數；不是 Capture 或錄影掉格總數 |
+| Field                | Meaning                                                                 |
+| -------------------- | ----------------------------------------------------------------------- |
+| `data`, `data_size`  | Caller-owned frame pointer and byte count                               |
+| `width`, `height`    | Frame size in pixels                                                    |
+| `pixel_format`       | `gvfg_preview_pixel_format_t`                                           |
+| `bit_depth`          | Frame bit depth                                                         |
+| `row_bytes`          | Source row stride; usually `gvfg_frame_t.row_stride_bytes`              |
+| `frame_id`           | Frame identifier; usually `gvfg_frame_t.frame_id`                       |
 
-## 4. 統一 Playback API
+`gvfg_preview_info_t`:
 
-公開標頭為 `gvfg_playback.h`，連結 `gvfg_playback.lib`、部署 `gvfg_playback.dll`。
-MinGW 使用 `libgvfg_playback.dll.a`。
+| Field                           | Meaning                                  |
+| ------------------------------- | ---------------------------------------- |
+| `active`                        | Non-zero when the preview pipeline is active |
+| `width`, `height`, `bit_depth`  | Most recently used frame information     |
+| `pixel_format[32]`              | Null-terminated format name              |
+| `adapter_name[160]`             | Null-terminated D3D adapter name         |
+| `adapter_index`                 | Index of the adapter in use              |
 
-`gvfg_playback` 是 opaque handle。`config.struct_size` 須設為 config 結構大小；
-可先呼叫 `gvfg_playback_default_config()` 填好預設值。
-音訊格式 `gvfg_audio_playback_format_t` 包含 sample_rate、channels、bits_per_sample，
-目前支援 signed interleaved PCM16。
+`gvfg_preview_stats_t`:
 
-| 函式 | 行為 |
+| Field              | Meaning                                                                      |
+| ------------------ | ---------------------------------------------------------------------------- |
+| `present_fps`      | Rate of successful Presents over the last five seconds                       |
+| `presented_frames` | Cumulative number of successfully presented frames                           |
+| `skipped_presents` | Cumulative presents skipped by the preview; not the total frames dropped by capture or recording |
+
+## 5. Unified Playback API
+
+The public header is `gvfg_playback.h`; link `gvfg_playback.lib` and deploy `gvfg_playback.dll`.
+MinGW uses `libgvfg_playback.dll.a`.
+
+`gvfg_playback` is an opaque handle. `config.struct_size` must be set to the size of the config
+struct; call `gvfg_playback_default_config()` first to fill in the defaults. The audio format
+`gvfg_audio_playback_format_t` contains sample_rate, channels, and bits_per_sample; signed
+interleaved PCM16 is currently supported.
+
+| Function | Behavior |
 |---|---|
-| `gvfg_playback_default_config(config)` | 預設影音模式、External master、100 ms preroll、48 kHz stereo PCM16 |
-| `gvfg_playback_create(out)` | 建立 handle，不啟動輸出 |
-| `gvfg_playback_attach_window(p, hwnd)` | 設定 HWND；NULL 表示無畫面輸出但仍消耗影像時間軸 |
-| `gvfg_playback_start(p, config)` | 啟動選定的純影像、純音訊或影音模式 |
-| `gvfg_playback_submit_video(p, frame)` | 複製影像與 timestamp，排入共用播放佇列 |
-| `gvfg_playback_submit_audio(p, pcm, bytes, timestamp_ns)` | 複製 PCM，以 SDK 交付時間建立來源 sample 時間軸 |
-| `gvfg_playback_present_image(p, image)` | 停止狀態、已綁定 HWND 時同步顯示單張影像，不需 start 或 PTS |
-| `gvfg_playback_set_volume(p, gain)` | PCM16 軟體音量，範圍 0.0 到 2.0 |
-| `gvfg_playback_set_sync_enabled(p, enabled)` | 0 為各自播放且不自動恢復同步；1 為啟用同步，預設 1 |
-| `gvfg_playback_reset_timeline(p)` | 丟棄待播資料，使用原設定重新建立時間軸 |
-| `gvfg_playback_stop(p)` | 停止播放並丟棄待播資料，可重複呼叫 |
-| `gvfg_playback_destroy(p)` | 停止並銷毀，NULL 可安全忽略 |
-| `gvfg_playback_get_preview_info(p, info)` | 影像輸出資訊 |
-| `gvfg_playback_get_preview_stats(p, stats)` | GPU／呈現統計 |
-| `gvfg_playback_set_signal_connected(p, connected)` | UI 執行緒轉交訊號狀態：0 顯示 helper 內建 NO SIGNAL 圖卡，1 隱藏 |
-| `gvfg_playback_strerror(status)` | 靜態英文錯誤字串，不可 free |
+| `gvfg_playback_default_config(config)` | Default audio-video mode, External master, 100 ms preroll, 48 kHz stereo PCM16 |
+| `gvfg_playback_create(out)` | Creates a handle without starting output |
+| `gvfg_playback_attach_window(p, hwnd)` | Sets the HWND; NULL means no picture output while the video timeline is still consumed |
+| `gvfg_playback_start(p, config)` | Starts the selected video-only, audio-only, or audio-video mode |
+| `gvfg_playback_submit_video(p, frame)` | Copies the image and timestamp into the shared playback queue |
+| `gvfg_playback_submit_audio(p, pcm, bytes, timestamp_ns)` | Copies PCM and builds the source sample timeline from SDK delivery time |
+| `gvfg_playback_present_image(p, image)` | Synchronously displays a single image on a stopped handle with an attached HWND; needs no start or PTS; returns EOUTPUT when the image was not actually presented |
+| `gvfg_playback_enable_audio_reconnect(p)` | Optional, before start; after the audio output fails in audio-video mode, automatically retries the Windows default output device |
+| `gvfg_playback_set_volume(p, gain)` | PCM16 software volume, range 0.0 to 2.0 |
+| `gvfg_playback_set_sync_enabled(p, enabled)` | 0 plays streams independently with no automatic resync; 1 enables sync; default 1 |
+| `gvfg_playback_reset_timeline(p)` | Discards pending data and rebuilds the timeline with the original config |
+| `gvfg_playback_stop(p)` | Stops playback and discards pending data; can be called repeatedly |
+| `gvfg_playback_destroy(p)` | Stops and destroys; NULL is safely ignored |
+| `gvfg_playback_get_preview_info(p, info)` | Video output information |
+| `gvfg_playback_get_preview_stats(p, stats)` | GPU/presentation statistics |
+| `gvfg_playback_set_signal_connected(p, connected)` | Forwards the signal state from the UI thread: 0 shows the helper's built-in NO SIGNAL card, 1 hides it |
+| `gvfg_playback_strerror(status)` | Static English error string; must not be freed |
 
-狀態碼為 OK、EINVAL、ESTATE、EOUTPUT、EQUEUE_FULL、EDISCONTINUITY、EAUDIO；
-queue 壓力會自動降級並略過過期資料，不要求 caller 因此停止擷取。
-預覽可能略過過時影格；成功提交不保證每張影像都實際顯示。
-音訊及獨立錄影不受此預覽策略影響。
-submit 返回後 caller 可立即釋放 SDK frame；present_image 則須保留資料到函式返回。
-控制操作（含 present_image）須由 caller 序列化；可由獨立影音 producer 併行 submit。
-stop/reset 是取消，不是無損 EOS drain。
+The status codes are OK, EINVAL, ESTATE, EOUTPUT, EQUEUE_FULL, EDISCONTINUITY, and EAUDIO. Queue
+pressure automatically degrades playback and skips stale data; the caller does not need to stop
+capture because of it. The preview may skip stale frames; a successful submit does not guarantee that
+every image is actually displayed. Audio and independent recording are not affected by this preview
+policy. After submit returns, the caller can release the SDK frame immediately; for present_image the
+data must stay valid until the function returns. Control operations (including present_image) must be
+serialized by the caller; separate video and audio producers may submit concurrently. Stop/reset
+cancel; they are not a lossless EOS drain.
 
-完整使用流程與可編譯的提交範例見
-[統一影音播放使用手冊](../GVFG_PLAYBACK_API.md)。
+For the complete flow and compilable submission examples, see the
+[Unified Playback Guide](../GVFG_PLAYBACK_API.md).
 
-### 4.1 `gvfg_playback_config_t`
+### 5.1 `gvfg_playback_config_t`
 
-先呼叫 `gvfg_playback_default_config(&config)`，不需要自行填 struct_size。
-start 會複製設定；只接受停止狀態的 handle，不會代替 caller 停掉既有播放。
-一般使用者保留 `max_video_frames`、`max_audio_ms`、`max_video_bytes` 的預設值即可；這三項是進階容量上限，僅在有明確記憶體或待播容量需求時調整，不代表固定播放延遲。
+Call `gvfg_playback_default_config(&config)` first; you do not need to fill in struct_size yourself.
+Start copies the config; it only accepts a stopped handle and does not stop existing playback on the
+caller's behalf. Typical users keep the defaults for `max_video_frames`, `max_audio_ms`, and
+`max_video_bytes`. These are advanced capacity limits to change only for specific memory or
+pending-capacity requirements; they do not represent a fixed playback latency.
 
-| 欄位 | 預設值 | 限制與語意 |
+| Field | Default | Limits and meaning |
 |---|---|---|
-| `struct_size` | `sizeof(gvfg_playback_config_t)` | 必須等於目前完整結構大小 |
-| `mode` | `GVFG_PLAYBACK_AUDIO_VIDEO` | Video-only=1、Audio-only=2、Audio-video=3 |
-| `master` | `GVFG_PLAYBACK_MASTER_EXTERNAL` | External=0、Audio=1、Video=2；純影像強制 External，純音訊強制 Audio |
-| `audio_format.sample_rate` | 48000 | 啟用音訊時為 1～384000 Hz；通過參數檢查不代表 Windows 裝置一定支援 |
-| `audio_format.channels` | 2 | 啟用音訊時為 1～32 |
-| `audio_format.bits_per_sample` | 16 | 啟用音訊時必須為 16，signed interleaved PCM |
-| `preroll_ms` | 100 | 1～1000 ms；啟用串流需要的初始／重新緩衝覆蓋範圍 |
-| `max_video_frames` | 32 | 1～600，待播影像張數上限；純音訊仍須填合法值 |
-| `max_audio_ms` | 1000 | 不小於 preroll_ms，且不超過 10000；包括共用 queue 與輸出端待播量 |
-| `max_video_bytes` | 256 MiB | 必須大於 0；包括待播與正在處理的影像 |
+| `struct_size` | `sizeof(gvfg_playback_config_t)` | Must equal the current full struct size |
+| `mode` | `GVFG_PLAYBACK_AUDIO_VIDEO` | Video-only=1, Audio-only=2, Audio-video=3 |
+| `master` | `GVFG_PLAYBACK_MASTER_EXTERNAL` | External=0, Audio=1, Video=2; video-only forces External, audio-only forces Audio |
+| `audio_format.sample_rate` | 48000 | 1–384000 Hz when audio is enabled; passing validation does not mean the Windows device supports it |
+| `audio_format.channels` | 2 | 1–32 when audio is enabled |
+| `audio_format.bits_per_sample` | 16 | Must be 16 when audio is enabled; signed interleaved PCM |
+| `preroll_ms` | 100 | 1–1000 ms; initial/rebuffer coverage required for the enabled streams |
+| `max_video_frames` | 32 | 1–600; maximum pending video frames; must be valid even for audio-only |
+| `max_audio_ms` | 1000 | At least preroll_ms and at most 10000; includes the shared queue and output-side pending audio |
+| `max_video_bytes` | 256 MiB | Must be greater than 0; includes pending and in-process video |
 
-External／Audio master 的預覽允許過期退休與 GPU-busy 略過，不是逐幀無損輸出。
-Video master 不啟用自動過期退休；有限緩衝也不保證在輸出速度不足時永久接收所有 frame。
-選擇模式不會改變 Capture SDK 的啟用設定；Capture 的 audio enable 仍由 caller 管理。
+With External/Audio master, the preview allows expired frames to be retired and GPU-busy skips; it is
+not lossless frame-by-frame output. Video master does not enable automatic expiry; bounded buffers
+also do not guarantee that every frame is accepted forever if output cannot keep up. Choosing a mode
+does not change the Capture SDK's settings; Capture audio enable is still managed by the caller.
 
-### 4.2 `gvfg_playback_video_frame_t`
+### 5.2 `gvfg_playback_video_frame_t`
 
-| 欄位 | 意義 |
+| Field | Meaning |
 |---|---|
-| `image` | `gvfg_preview_frame_t`；資料指標、可用 bytes、尺寸、格式、有效 bit depth、row stride、frame ID |
-| `timestamp_ns` | 來源共同單調時間軸的交付奈秒值；非 0、各路嚴格遞增、不超過 INT64_MAX |
+| `image` | `gvfg_preview_frame_t`: data pointer, usable bytes, size, format, effective bit depth, row stride, frame ID |
+| `timestamp_ns` | Delivery time in ns on the shared monotonic source timeline; non-zero, strictly increasing per stream, at most INT64_MAX |
 
-image 支援 YUY2、Y210、GRAY16、RGBA16、DICOM YBR_FULL_422，以
-`GVFG_PREVIEW_PIXFMT_*` 指定。Capture 的 `GVFG_PIXFMT_*` 必須明確對應，不能直接複製 enum 整數。
-`data_size` 至少覆蓋 `row_bytes * height`；row_bytes 須足夠容納一列指定格式。
-submit 會複製實際影像列範圍，frame ID 僅作身分／統計資訊，不用來計算 PTS。
-影像各欄位與格式 layout 詳見第 3 節。
+The image supports YUY2, Y210, GRAY16, RGBA16, and DICOM YBR_FULL_422, specified with
+`GVFG_PREVIEW_PIXFMT_*`. Capture `GVFG_PIXFMT_*` values must be mapped explicitly; do not copy the
+enum integers directly. `data_size` must cover at least `row_bytes * height`, and row_bytes must be
+large enough for one row of the given format:
 
-### 4.3 `gvfg_playback_submit_audio()` 的輸入
-
-| 參數 | 契約 |
+| Format | Minimum `row_bytes` |
 |---|---|
-| `p` | 已 start 且啟用音訊的 handle |
-| `pcm` | 非 NULL 的 signed interleaved PCM16，返回前保持有效 |
-| `bytes` | 大於 0，對齊 channels × 2，每包最多 100 ms |
-| `timestamp_ns` | 同一來源時鐘域的 SDK delivery time；須大於包長、非 0、嚴格遞增且不超過 INT64_MAX |
+| YUY2 | `((width + 1) / 2) * 4`; odd widths must still hold a whole 4-byte macropixel |
+| Y210 | `width * 4` |
+| GRAY16 | `width * 2` |
+| RGBA16 | `width * 8` |
+| DICOM YBR_FULL_422 | `((width + 1) / 2) * 8` |
 
-第一包來源起點估為 timestamp 減去包長；後續維持連續的 sample 時間軸，
-平滑追蹤與交付時鐘的長期偏差。相鄰 delivery timestamp 的間隔若超過 250 ms 加上本包包長，
-會進入獨立播放並建立新的音訊映射；不會因此停止擷取。重複或倒退的時間仍會回報 EDISCONTINUITY。
-這些規則不會提供硬體擷取時間、漏 sample 數或絕對聲學延遲。
+Submit copies the actual image rows. The frame ID is used only for identity/statistics, not to
+compute the PTS. See section 4 for the image fields and format layouts.
 
-### 4.4 狀態碼
+### 5.3 `gvfg_playback_submit_audio()` input
 
-| 值 | 名稱 | caller 處理 |
+| Parameter | Contract |
+|---|---|
+| `p` | A started handle with audio enabled |
+| `pcm` | Non-NULL signed interleaved PCM16, valid until the call returns |
+| `bytes` | Greater than 0, a multiple of channels × 2, at most 100 ms per packet |
+| `timestamp_ns` | SDK delivery time in the same source clock domain; greater than the packet duration, non-zero, strictly increasing, at most INT64_MAX |
+
+The source start of the first packet is estimated as the timestamp minus the packet duration; after
+that a continuous sample timeline is maintained that smoothly tracks long-term drift against the
+delivery clock. If the gap between adjacent delivery timestamps exceeds 250 ms plus the current packet
+duration, playback switches to independent mode and builds a new audio mapping; capture is not
+stopped because of it. Duplicate or backwards timestamps still report EDISCONTINUITY. These rules do
+not provide the hardware capture time, the number of lost samples, or the absolute acoustic latency.
+
+### 5.4 Status codes
+
+| Value | Name | Caller action |
 |---:|---|---|
-| 0 | `GVFG_PLAYBACK_OK` | 操作成功；submit 成功表示接受，不表示已呈現 |
-| -1 | `GVFG_PLAYBACK_EINVAL` | 修正 NULL、格式、尺寸、對齊、struct_size 或 config 範圍 |
-| -2 | `GVFG_PLAYBACK_ESTATE` | 檢查是否 start、模式是否啟用該路、單張操作是否在停止且已綁窗狀態 |
-| -3 | `GVFG_PLAYBACK_EOUTPUT` | 檢查 WASAPI／GPU／視窗／記憶體及重啟流程；不能假設會自動恢復 |
-| -4 | `GVFG_PLAYBACK_EQUEUE_FULL` | 保留值，目前 API 不回傳；queue 壓力由核心自動處理，單筆資料超出容量回傳 EINVAL |
-| -5 | `GVFG_PLAYBACK_EDISCONTINUITY` | 協調 producer，重設時間軸；新音訊格式須以新 config stop/start |
-| -6 | `GVFG_PLAYBACK_EAUDIO` | 影音模式的監聽音效已因輸出故障停用，影像繼續；提示一次，繼續獨立擷取／錄影。此 handle 不再接受音訊，重建 handle 才重試音效 |
+| 0 | `GVFG_PLAYBACK_OK` | Success; a successful submit means accepted, not presented |
+| -1 | `GVFG_PLAYBACK_EINVAL` | Fix the NULL, format, size, alignment, struct_size, or config range |
+| -2 | `GVFG_PLAYBACK_ESTATE` | Check whether the handle is started, whether the mode enables that stream, and whether single-image calls are on a stopped handle with a window |
+| -3 | `GVFG_PLAYBACK_EOUTPUT` | Check WASAPI/GPU/window/memory and the restart flow; do not assume automatic recovery |
+| -4 | `GVFG_PLAYBACK_EQUEUE_FULL` | Reserved; current APIs do not return it. Queue pressure is handled by the core automatically; a single item larger than the capacity returns EINVAL |
+| -5 | `GVFG_PLAYBACK_EDISCONTINUITY` | Coordinate the producers and reset the timeline; a new audio format needs stop/start with a new config |
+| -6 | `GVFG_PLAYBACK_EAUDIO` | Audio monitoring in audio-video mode has been disabled by an output failure, and video continues. Warn once and keep capturing/recording independently. With audio reconnect enabled, keep submitting PCM until it recovers; otherwise only a recreated handle retries audio |
 
-影音模式的音訊輸出故障由音訊 submit 回傳 `EAUDIO`，
-影像 submit 繼續。影音 start 遇到音效開啟失敗仍可成功，音訊 submit 會回報 `EAUDIO`。
-停用狀態跨 stop/start/reset 保留；重建 handle 才重試音效。純音訊模式仍視為輸出失敗。
-其他非同步輸出錯誤會由後續 submit 回報。start 成功不保證後續輸出一定正常。
+In audio-video mode, an audio output failure is reported by audio submit as `EAUDIO`, and video
+submit continues. If the audio device cannot be opened at audio-video start, start can still succeed
+and audio submit reports `EAUDIO`. Without audio reconnect, the disabled state persists across
+stop/start/reset and only a recreated handle retries audio. After
+`gvfg_playback_enable_audio_reconnect()` is called before start, audio-video mode retries the Windows
+default output device about once per second; the application keeps submitting new PCM, and audio
+submit returns OK again once output is restored. Audio-only mode does not retry and still treats it
+as an output failure. Other asynchronous output errors are reported by later submits. A successful
+start does not guarantee that later output will work.
 
-### 4.5 控制 API 的細節
+### 5.5 Control API details
 
-`gvfg_playback_set_sync_enabled(p, enabled)` 接受 0 或 1，其他值／NULL handle 回傳 EINVAL。
-可在 start 前或運行中呼叫；0 立即使用獨立播放且不自動恢復同步，1 在條件穩定後恢復同步。
-設定保留到 stop/start、reset_timeline；重新 create 的 handle 預設為 1。
+`gvfg_playback_set_sync_enabled(p, enabled)` accepts 0 or 1; other values or a NULL handle return
+EINVAL. It can be called before start or while running: 0 switches to independent playback
+immediately with no automatic resync, and 1 resyncs once conditions are stable. The setting persists
+across stop/start and reset_timeline; a newly created handle defaults to 1.
 
-| API | 狀態、ownership 與限制 |
+| API | State, ownership, and limits |
 |---|---|
-| `default_config(config)` | NULL 時不操作；其餘填完整預設值與 struct_size |
-| `create(out)` | out 不可 NULL；成功後 caller 擁有 handle，失敗時 out 為 NULL |
-| `attach_window(p, hwnd)` | 綁定 HWND；NULL 隱藏輸出但保留模式與影像時間軸；不自動 start |
-| `start(p, config)` | 必須為停止狀態；重設計數、queue、時鐘，沿用已設定音量與視窗 |
-| `submit_video(p, frame)` | 已 start 且啟用影像；返回後無論成功與否，都必須結束 caller 自己的 Capture frame ownership |
-| `submit_audio(p, pcm, bytes, ts)` | 已 start 且啟用音訊；成功返回前完成複製 |
-| `present_image(p, image)` | 停止狀態且有 HWND；同步等待工作完成，資料須有效到返回；GPU busy 不等於實體顯示成功 |
-| `set_volume(p, gain)` | finite 0.0～2.0；可先設定再 start，0 是靜音而不是停音訊 |
-| `reset_timeline(p)` | 取消舊待播資料並重設時間軸；保留 config，若原本在播放則恢復播放。須檢查回傳值 |
-| `stop(p)` | 停止播放並取消待播資料；可重複呼叫 |
-| `destroy(p)` | NULL 安全；停止播放並釋放 handle |
-| `get_preview_info(p, info)` | 回傳影像資訊；尚未建立 Preview 時為零值 |
-| `get_preview_stats(p, stats)` | 回傳呈現 FPS／計數；尚未建立 Preview 時為零值 |
-| `set_signal_connected(p, connected)` | 僅接受 0／1，預設 1。0 顯示 helper 內建圖卡、1 隱藏。可在 attach 前設定，跨 stop/start/reset/reattach 保留；與 attach/destroy 在 HWND 執行緒序列化。圖卡隨視窗縮放，detach/destroy 釋放。此 API 不查詢 Capture、不更動影格或同步、不依 FPS 判斷訊號 |
-| `strerror(status)` | 靜態字串，不可 free；未知值回傳 unknown error 文字 |
+| `default_config(config)` | Does nothing for NULL; otherwise fills in all defaults and struct_size |
+| `create(out)` | out must not be NULL; on success the caller owns the handle; on failure out is NULL |
+| `attach_window(p, hwnd)` | Binds the HWND; NULL hides output but keeps the mode and video timeline; does not start automatically |
+| `start(p, config)` | Must be stopped; resets counters, queues, and clocks; keeps the volume and window already set |
+| `submit_video(p, frame)` | Started with video enabled; after it returns, whether it succeeded or not, the caller must end its own Capture frame ownership |
+| `submit_audio(p, pcm, bytes, ts)` | Started with audio enabled; copying completes before a successful return |
+| `present_image(p, image)` | Requires a stopped handle with an HWND, otherwise ESTATE. Waits synchronously for the work to finish; the data must stay valid until it returns. Returns EOUTPUT if DXGI Present did not accept the image (for example GPU busy or timeout); OK means presented, not that physical scanout has completed |
+| `enable_audio_reconnect(p)` | Callable only before start (ESTATE while running); affects only audio-video mode; the setting stays with the handle |
+| `set_volume(p, gain)` | Finite 0.0–2.0; can be set before start; 0 mutes rather than stopping audio |
+| `reset_timeline(p)` | Cancels old pending data and resets the timeline; keeps the config and resumes playback if it was playing. Check the return value |
+| `stop(p)` | Stops playback and cancels pending data; can be called repeatedly |
+| `destroy(p)` | NULL-safe; stops playback and frees the handle |
+| `get_preview_info(p, info)` | Returns video information; zero values before Preview has been created |
+| `get_preview_stats(p, stats)` | Returns present FPS/counters; zero values before Preview has been created |
+| `set_signal_connected(p, connected)` | Accepts only 0/1, default 1. 0 shows the helper's built-in card and 1 hides it. Can be set before attach and persists across stop/start/reset/reattach; serialize with attach/destroy on the HWND thread. The card scales with the window and is freed by detach/destroy. This API does not query Capture, does not change frames or sync, and does not infer the signal from FPS |
+| `strerror(status)` | Static string, must not be freed; unknown values return "unknown error" text |
 
-函式完整名稱皆為 `gvfg_playback_` 加上表中名稱。getters 的輸出指標不可 NULL。
-控制操作含 present_image，須由 caller 序列化；一個影像與一個音訊 producer 可併行 submit。
-Playback 不控制 Capture handle，亦不接管它的 read/release 或 channel lifecycle。
+Every function's full name is `gvfg_playback_` followed by the name in the table. Getter output
+pointers must not be NULL. Control operations, including present_image, must be serialized by the
+caller; one video producer and one audio producer may submit concurrently. Playback does not control
+the Capture handle and does not take over its read/release or channel lifecycle.
