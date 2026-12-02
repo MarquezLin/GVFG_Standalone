@@ -76,7 +76,10 @@ customer/sample (optional)
 | `gvfg_release_channel_frame()` | SDK | 以 `data + frame_id` 確認 held frame 並結束 pointer lifetime；zero-copy 不呼叫 Lib release |
 | `gvfg_read_channel_audio_frame()` | Lib audio events + `GvfgGetAudioFrame()` | SDK 配置 copy buffer，加入格式、SDK delivery frame ID 與 monotonic timestamp |
 | `gvfg_release_channel_audio_frame()` | SDK | 以 `data + frame_id` 確認 held audio frame 並解除 SDK copy buffer ownership，不呼叫 Lib release |
-| `gvfg_poll_channel_event()` | Lib event handles | Callback 轉成容量 64 的 thread-safe SDK queue，補上 non-blocking、timeout 與 stop wake semantics |
+| `gvfg_poll_channel_event()` | Lib event handles | Callback 轉成容量 64 的 thread-safe SDK queue，補上 non-blocking、timeout 與 stop wake semantics；每個 `gvfg_event_t` 帶 SDK timestamp、事件前最後交付的 `frame_id` 與 video mode cache 快照 |
+| `gvfg_get_channel_event_wait_handle()` | SDK | Channel 自有的 manual-reset Win32 event，只在 SDK event queue 非空時 signaled；與 Lib event handle 無關 |
+| `gvfg_get_channel_video_mode()` | `GVFG_VIDEO_INFO` cache + `GvfgGetSdiVideoInputInfo()` 或 `GvfgGetHdmiVideoInputInfo()` | 在 `configure_stream()` 與 signal-event recovery 完成、事件入 queue 前更新 cache；SDI 色彩是依解析度推定的 SMPTE 預設值，HDMI 幀率只有整數 |
+| `gvfg_get_api_version()`、`gvfg_get_clock_ns()` | SDK | API 版本由標頭巨集提供並在編譯時比對 CMake `GVFG_SDK_VERSION`；時鐘與 timestamp 同為 `steady_clock`（MSVC 上為 QPC） |
 | `gvfg_get_channel_runtime_info()` | SDK | FPS 與 delivered frame count 都在成功交付 frame 的 SDK 邊界計算，不是 driver/Lib counter |
 | GPU conversion APIs | SDK D3D11 | 驗證 layout/size，再轉成 BGRA8、RGB10A2 或 NV12；GigabyteLib 不參與 |
 | version/name/error APIs | SDK | SDK version、公開名稱與錯誤文字；vendor result 轉成穩定 GVFG status，原始 API／code 保留在內部 detail |
@@ -85,6 +88,12 @@ customer/sample (optional)
 資料來源必須對上層說清楚：video/audio `frame_id`、`timestamp_ns`、runtime FPS 與
 delivered frame count 都由 SDK 產生；width、height、buffer size、signal、audio format
 與 SDI info 來自 GigabyteLib。SDK 不應把 delivery counter 描述成 driver/FPGA counter。
+
+4.0 起所有公開擷取結構以 `struct_size` 開頭。公開函式在 `gvfg_capture.cpp` 的 extern "C"
+邊界以 `has_valid_struct_size()` 檢查，內部一律用完整的本地結構計算，最後由 `store_sized()`
+寫回呼叫端並設定 `struct_size`；內部元件（session、frame processor、OSD）之間傳遞的結構
+不需要設定 `struct_size`。新增欄位只能附加在結構尾端，並更新 `gvfg_capture.cpp` 的
+`static_assert` 配置檢查。
 
 ## 3. 公開 facade 狀態
 

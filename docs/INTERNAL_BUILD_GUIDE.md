@@ -1,10 +1,10 @@
 # GVFG SDK 與 Demo 建置說明
 
-SDK version 由 `GVFG_SDK/CMakeLists.txt` 決定，目前為 3.2.0。
+SDK version 由 `GVFG_SDK/CMakeLists.txt` 決定，目前為 4.0.0。
 
 修改共用類別的成員配置或公開 API 後，先完整重建 SDK，再清理並重建使用它的 APP。
 連結成功不代表 object 使用相同的類別大小；標頭相依追蹤失效時，舊 object 可能造成
-heap corruption。SDK 3.0.0 的 OSD 與 Playback 統計介面，以及 3.2.0 將 OSD 移到 `gvfg_osd.dll`，都是不相容變更；部署時必須配套
+heap corruption。SDK 3.0.0 的 OSD 與 Playback 統計介面，3.2.0 將 OSD 移到 `gvfg_osd.dll`，以及 4.0.0 為擷取結構加上 `struct_size` 並改變事件結構，都是不相容變更；部署時必須配套
 使用同版 header、import library 與 DLL，不可只替換單一檔案。
 Sample version 由自己的 CMake 決定；目前 checkout 是內部分支，與 customer master 不必相同。
 

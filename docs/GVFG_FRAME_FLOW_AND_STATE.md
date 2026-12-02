@@ -1,6 +1,6 @@
 # GVFG 影音資料流與生命週期
 
-更新於 2026-12-01（SDK 3.2.0）。公開使用範例見 [Playback 手冊](GVFG_PLAYBACK_API.zh-TW.md)，
+更新於 2026-12-01（SDK 4.0.0）。公開使用範例見 [Playback 手冊](GVFG_PLAYBACK_API.zh-TW.md)，
 內部 scheduling 見 [Playback 維護說明](../GVFG_SDK/helpers/gvfg_playback/README.md)。
 
 ## 1. Capture 與 Playback 是兩個生命週期

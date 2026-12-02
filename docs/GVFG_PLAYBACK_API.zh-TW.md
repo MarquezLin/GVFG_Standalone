@@ -2,7 +2,7 @@
 
 [English](GVFG_PLAYBACK_API.md) | 繁體中文
 
-適用於 SDK 3.2.0。應用程式使用 `gvfg_capture.h` 擷取資料，使用
+適用於 SDK 4.0.0。應用程式使用 `gvfg_capture.h` 擷取資料，使用
 `gvfg_playback.h` 播放；時鐘、共同緩衝及影音同步由 Playback 管理。
 
 ## 1. 連結與部署

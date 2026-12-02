@@ -2,7 +2,7 @@
 
 English | [繁體中文](README.zh-TW.md)
 
-The current SDK version is 3.2.0, defined in [GVFG_SDK/CMakeLists.txt](GVFG_SDK/CMakeLists.txt).
+The current SDK version is 4.0.0, defined in [GVFG_SDK/CMakeLists.txt](GVFG_SDK/CMakeLists.txt).
 Capture uses `gvfg.dll`. The optional OSD feature uses `gvfg_osd.dll`, and the optional
 playback feature uses `gvfg_playback.dll`. Audio and Preview are internal static libraries
 of Playback and are no longer deployed as separate DLLs.

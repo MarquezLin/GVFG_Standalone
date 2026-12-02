@@ -2,7 +2,7 @@
 
 English | [繁體中文](GVFG_CUSTOMER_API.zh-TW.md)
 
-This guide covers the public capture interface `gvfg_capture.h` in SDK 3.2.0, and the optional
+This guide covers the public capture interface `gvfg_capture.h` in SDK 4.0.0, and the optional
 OSD interface `gvfg_osd.h`. Video, audio, and synchronized playback use `gvfg_playback.h`; see the
 [Unified Playback Guide](GVFG_PLAYBACK_API.md) for the full flow. Capture, OSD, and Playback are
 separate DLLs, and Capture and Playback use separate handles.
@@ -46,7 +46,8 @@ Windows x64 is currently supported. The API uses a C ABI and can be called from 
 ## 2. Minimal capture flow
 
 ```text
-gvfg_enumerate_devices
+gvfg_get_api_version (check the major version)
+-> gvfg_enumerate_devices
 -> gvfg_create
 -> gvfg_set_channel_zero_copy_enabled (optional, before channel open)
 -> gvfg_open_channel
@@ -64,6 +65,10 @@ gvfg_enumerate_devices
 -> gvfg_destroy
 ```
 
+Every public capture structure starts with `uint32_t struct_size`. Set it to `sizeof` the type
+before passing the structure to any function, for input and output structures alike. The
+complete rules are in [Versioned structures](#versioned-structures).
+
 Complete example:
 
 ```c
@@ -71,7 +76,12 @@ Complete example:
 
 int main(void)
 {
+    if (GVFG_API_VERSION_GET_MAJOR(gvfg_get_api_version()) != GVFG_API_VERSION_MAJOR)
+        return 4; /* gvfg.dll does not match this header */
+
     gvfg_device_info_t devices[GVFG_MAX_DEVICES] = {0};
+    for (int i = 0; i < GVFG_MAX_DEVICES; ++i)
+        devices[i].struct_size = sizeof(gvfg_device_info_t);
     int count = gvfg_enumerate_devices(devices, GVFG_MAX_DEVICES);
     if (count <= 0)
         return 1;
@@ -86,7 +96,7 @@ int main(void)
 
     if (st == GVFG_OK) {
         for (int i = 0; i < 100; ++i) {
-            gvfg_frame_t frame = {0};
+            gvfg_frame_t frame = {sizeof(gvfg_frame_t)};
             st = gvfg_read_channel_frame(h, GVFG_CHANNEL_0, &frame, 1000);
             if (st == GVFG_ETIMEOUT)
                 continue;
@@ -106,6 +116,22 @@ int main(void)
     return st == GVFG_OK ? 0 : 3;
 }
 ```
+
+### Versioned structures
+
+- Set `struct_size = sizeof(type)` before every call, for example
+  `gvfg_frame_t frame = {sizeof(gvfg_frame_t)};`. A value smaller than the 4.0 size of the type
+  returns `GVFG_EINVAL`.
+- On output, the SDK writes no more than the size it knows and sets `struct_size` to the number of
+  bytes it wrote. Bytes past that are left unchanged. An application built against a newer header
+  can compare the returned `struct_size` with `offsetof()` to see which fields the loaded DLL
+  filled.
+- Later minor versions only append fields, so the offsets of existing fields never change.
+- In `gvfg_enumerate_devices()`, set `struct_size` in every entry; the SDK steps through the array
+  using the size of the first entry.
+- Compare `GVFG_API_VERSION_GET_MAJOR(gvfg_get_api_version())` with `GVFG_API_VERSION_MAJOR` at
+  startup. A different major version means the header, import library, and DLL are from
+  different releases.
 
 ## 3. Threading and frame ownership
 
@@ -163,7 +189,8 @@ Windows `FAILED()`/`SUCCEEDED()` macros.
 `gvfg_strerror()` returns a static English description; the caller must not free it.
 
 `gvfg_get_version()` returns the version of the `gvfg.dll` actually loaded, as a static string such
-as `"3.2.0"`; the caller must not free it. To record the detailed reason for the most recent
+as `"4.0.0"`; the caller must not free it. `gvfg_get_api_version()` returns the same version as a
+number for compatibility checks. To record the detailed reason for the most recent
 failure, call `gvfg_get_channel_last_sdk_error_detail()` immediately after the failing call. It
 returns public diagnostic text suitable for problem reports.
 
@@ -186,7 +213,44 @@ formats return `GVFG_ENOTSUP`. `gvfg_pixel_format_name()` returns a static forma
 - `row_stride_bytes`: byte distance between the starts of adjacent rows.
 - `pixel_format`, `bit_depth`: native payload format.
 - `frame_id`: SDK delivery sequence number; restarts at 1 on every channel start.
-- `timestamp_ns`: SDK monotonic delivery timestamp, in the same clock domain as audio.
+- `timestamp_ns`: SDK delivery time on the `gvfg_get_clock_ns()` clock, shared with audio.
+- `frame_rate_num`, `frame_rate_den`: input frame rate when the frame was captured, for example
+  `60000/1001`; `0/0` when unknown.
+- `scan`: `gvfg_scan_t` of the input when the frame was captured.
+
+### Input video mode
+
+`gvfg_get_channel_video_mode(handle, channel, &mode)` returns a `gvfg_video_mode_t` that
+describes the input signal in the same way for SDI and HDMI: `width`, `height`, rational frame
+rate, `scan`, input `chroma` (RGB or a YUV sampling), `colorimetry` (BT.601/709/2020), `range`
+(limited/full), and input `bit_depth`. These fields describe the input. They do not describe how
+the board converts an RGB or 4:4:4 input into the delivered YUY2/Y210 payload.
+
+| Field | SDI | HDMI |
+| --- | --- | --- |
+| Frame rate | From the SDI rate code, for example `30000/1001` | Integer rate from the backend, `den = 1`; 59.94 Hz cannot be told apart from 60 Hz |
+| `scan` | Progressive or interlaced; field order is not reported | `GVFG_SCAN_UNKNOWN` |
+| `chroma` | `GVFG_INPUT_CHROMA_YUV_422` | From the HDMI color format |
+| `colorimetry` | SMPTE default: BT.709 at 720 lines and above, BT.601 below; ST 352 colorimetry is not decoded | From the HDMI color space code; RGB and Adobe RGB report `GVFG_COLORIMETRY_UNKNOWN` |
+| `range` | Limited | From the HDMI color space code; default RGB reports unknown |
+| `bit_depth` | 10 | HDMI input bit depth |
+
+Before start, the call queries the capture backend. While running, it returns the SDK cache,
+which is refreshed at start and while each format-change, plug-in, or unplug event is handled,
+before that event is queued. `GVFG_ETIMEOUT` means the cache is being refreshed after a change.
+
+### Clock
+
+`gvfg_get_clock_ns()` returns the clock used by every `timestamp_ns`. It is
+`QueryPerformanceCounter()` converted to nanoseconds, the same value as `std::chrono::steady_clock`
+in MSVC builds:
+
+```text
+ns = (qpc / qpf) * 1000000000 + (qpc % qpf) * 1000000000 / qpf
+```
+
+where `qpf` is `QueryPerformanceFrequency()`. Use it to place capture timestamps on the same
+timeline as the application's own QPC readings.
 
 ### PCM audio
 
@@ -199,7 +263,7 @@ application does not need to allocate buffers of the same size.
 - `data`, `data_size`: SDK-owned PCM and its valid byte count for this frame.
 - `sample_rate`, `channels`, `bits_per_sample`: PCM format of this frame.
 - `frame_id`: SDK delivery sequence number; restarts at 1 on every channel start.
-- `timestamp_ns`: SDK monotonic delivery timestamp, in the same clock domain as video.
+- `timestamp_ns`: SDK delivery time on the `gvfg_get_clock_ns()` clock, shared with video.
 
 Use `timestamp_ns` to compare video and audio delivery timing within the same process/session. It
 is not a driver or hardware capture timestamp.
@@ -213,7 +277,8 @@ video.
 ### Devices and lifecycle
 
 - `gvfg_enumerate_devices(out_devices, max_devices)`: enumerate devices. Pass `NULL, 0` to query
-  the count only. Returns the number written or the number available; `0` when there is no device.
+  the count only. Set `struct_size` in every entry. Returns the number written or the number
+  available; `0` when there is no device; `GVFG_EINVAL` when `struct_size` is invalid.
 - `gvfg_create(&handle)`: create a closed session.
 - `gvfg_set_channel_zero_copy_enabled(handle, channel, enabled)`: select zero-copy for a channel.
   Call only before that channel is opened; the default is off.
@@ -340,6 +405,22 @@ status = gvfg_clear_channel_osd(handle, channel, 1);               // Clear
 if (status != GVFG_OK) return status;
 ```
 
+### Migrating to SDK 4.0.0
+
+SDK 4.0.0 changes the capture ABI. Rebuild every application against the 4.0 header and import
+library, and deploy `gvfg.dll`, `gvfg_osd.dll`, and `gvfg_playback.dll` from the same build.
+
+- Every public capture structure now starts with `uint32_t struct_size`. Set it before each call;
+  see [Versioned structures](#versioned-structures). `gvfg_frame_t frame = {0};` must become
+  `gvfg_frame_t frame = {sizeof(gvfg_frame_t)};`, and likewise for the other structures.
+- `gvfg_poll_channel_event()` now writes a `gvfg_event_t` instead of a `gvfg_event_type_t`. Read
+  the kind from `event.type`.
+- `gvfg_event_t` adds `timestamp_ns`, `last_frame_id`, and a `gvfg_video_mode_t` snapshot.
+- `gvfg_frame_t` adds `frame_rate_num`, `frame_rate_den`, and `scan`.
+- Added `gvfg_get_api_version()`, `gvfg_get_clock_ns()`, `gvfg_get_channel_video_mode()`, and
+  `gvfg_get_channel_event_wait_handle()`.
+- OSD and Playback APIs are unchanged, but those DLLs are rebuilt with the 4.0 capture header.
+
 ### Migrating to SDK 3.2.0
 
 - OSD functions and types moved from `gvfg_capture.h`/`gvfg.dll` to `gvfg_osd.h`/`gvfg_osd.dll`.
@@ -387,6 +468,11 @@ stopped. It is implemented by the SDK's capture backend.
 ### Queries
 
 - `gvfg_get_version()`: version of the loaded GVFG runtime.
+- `gvfg_get_api_version()`: the same version as a number; compare its major part with
+  `GVFG_API_VERSION_MAJOR`.
+- `gvfg_get_clock_ns()`: current time on the clock used by every `timestamp_ns`.
+- `gvfg_get_channel_video_mode(handle, channel, &mode)`: input frame rate, scan, chroma,
+  colorimetry, range, and bit depth; see [Input video mode](#input-video-mode).
 - `gvfg_get_gigabyte_lib_version()`: version of GigabyteLib compiled into that runtime; it is not a
   run-time driver or FPGA version query. Both return static strings and need no handle or free.
 - `gvfg_get_channel_signal_status(handle, channel, &status)`: connection state, size, native
@@ -420,11 +506,41 @@ channel and can only be used while running. Stop wakes a blocked poll, which the
 | `GVFG_EVENT_VIDEO_INPUT_PLUGIN`   | Library video input plug-in event     |
 | `GVFG_EVENT_VIDEO_INPUT_UNPLUG`   | Library video input unplug event      |
 
-`event` is a `gvfg_event_type_t`; the SDK writes the kind of the event taken. Before a format
-changed, input plug-in, or input unplug event is placed in the public queue, the SDK synchronizes
-its signal cache. After receiving an event, the application can call
-`gvfg_get_channel_signal_status()` to get the corresponding new state; while running, that query
-reads the cache and does not query the driver again.
+`event` is a `gvfg_event_t`; set its `struct_size` before polling. It contains:
+
+- `type`: the `gvfg_event_type_t` of the event.
+- `timestamp_ns`: when the event was queued, on the `gvfg_get_clock_ns()` clock.
+- `last_frame_id`: the last video `frame_id` delivered before the event, or `0` if none. Frames
+  with a larger `frame_id` were captured after the event was handled.
+- `mode`: the `gvfg_video_mode_t` after the event. For `GVFG_EVENT_VIDEO_INPUT_UNPLUG`,
+  `mode.connected` is `0`.
+
+Before a format changed, input plug-in, or input unplug event is placed in the public queue, the
+SDK synchronizes its signal and video-mode caches, so `event.mode` matches the frames that
+follow. `gvfg_get_channel_signal_status()` returns the same state from the cache. The queue keeps
+the newest 64 events per channel; start and stop clear it.
+
+To wait for events together with other work, call
+`gvfg_get_channel_event_wait_handle(handle, channel, &wait_handle)`. It returns a Win32
+manual-reset event, typed as `void *`, that is signaled while the channel's queue holds at least
+one event. Wait on it with `WaitForMultipleObjects()`, then drain the queue with a zero timeout.
+The SDK owns the handle: do not close, set, or reset it. It stays valid until `gvfg_destroy()`.
+
+```c
+void *events[2] = {NULL, NULL};
+gvfg_get_channel_event_wait_handle(h, GVFG_CHANNEL_0, &events[0]);
+gvfg_get_channel_event_wait_handle(h, GVFG_CHANNEL_1, &events[1]);
+
+DWORD which = WaitForMultipleObjects(2, (HANDLE *)events, FALSE, 1000);
+if (which == WAIT_OBJECT_0 || which == WAIT_OBJECT_0 + 1) {
+    int channel = (int)(which - WAIT_OBJECT_0);
+    gvfg_event_t event = {sizeof(gvfg_event_t)};
+    while (gvfg_poll_channel_event(h, channel, &event, 0) == GVFG_OK) {
+        /* Handle event.type and event.mode. */
+        event.struct_size = sizeof(gvfg_event_t);
+    }
+}
+```
 
 ## 7. Synchronous GPU conversion
 
@@ -467,7 +583,7 @@ void *pixels = malloc((size_t)buffer_size);
 if (!pixels)
     return GVFG_EIO;
 
-gvfg_gpu_output_buffer_t output = {0};
+gvfg_gpu_output_buffer_t output = {sizeof(gvfg_gpu_output_buffer_t)};
 output.data = pixels;
 output.data_size = buffer_size;
 output.row_bytes = row_bytes;

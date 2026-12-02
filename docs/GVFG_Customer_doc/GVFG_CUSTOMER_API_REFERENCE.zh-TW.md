@@ -2,11 +2,13 @@
 
 [English](GVFG_CUSTOMER_API_REFERENCE.md) | 繁體中文
 
-SDK 3.2.0。Capture、OSD 與 Playback 是三個 DLL；Capture 與 Playback 使用各自的 API 與狀態碼，
+SDK 4.0.0。Capture、OSD 與 Playback 是三個 DLL；Capture 與 Playback 使用各自的 API 與狀態碼，
 OSD 使用 Capture 的 `gvfg_status_t`。
 
-SDK 3.2.0 將 OSD 函式與型別從 `gvfg_capture.h`／`gvfg.dll` 移到 `gvfg_osd.h`／`gvfg_osd.dll`，
-並新增 HDMI 音訊查詢。使用本版 header、import library 與 DLL 重新編譯；不可混用 3.1 或更早版本的二進位檔案。
+SDK 4.0.0 變更擷取 ABI：每個公開擷取結構都以 `struct_size` 開頭，`gvfg_poll_channel_event()`
+改為回傳 `gvfg_event_t`，並新增輸入影像模式、時鐘與 API 版本查詢。使用本版 header、import library
+與 DLL 重新編譯；不可混用 3.x 的二進位檔案。遷移步驟見
+[使用手冊：SDK 4.0.0 介面遷移](../GVFG_CUSTOMER_API.zh-TW.md#sdk-400-介面遷移)。
 
 - [擷取型別與常數](#1-gvfg-api-結構與常數)
 - [擷取函式](#2-gvfg-api-函式)
@@ -16,8 +18,17 @@ SDK 3.2.0 將 OSD 函式與型別從 `gvfg_capture.h`／`gvfg.dll` 移到 `gvfg_
 
 ## 1. GVFG API 結構與常數
 
-說明 `gvfg_capture.h` 的所有公開常數、型別、結構；OSD 型別見第 3 節。除非特別註明，
-所有輸出結構都建議先用 `{0}` 初始化。
+說明 `gvfg_capture.h` 的所有公開常數、型別、結構；OSD 型別見第 3 節。
+
+本節每個結構的第一個欄位都是 `uint32_t struct_size`，下列欄位表不再重複列出。
+
+- 不論輸入或輸出，傳給任何函式前都要設定 `struct_size = sizeof(type)`，例如
+  `gvfg_frame_t frame = {sizeof(gvfg_frame_t)};`。
+- 小於該型別 4.0 大小的值會回傳 `GVFG_EINVAL`。
+- 輸出時，SDK 最多寫入它已知的大小，並把 `struct_size` 設為實際寫入的 byte 數；超出部分維持不變。
+  以較新標頭建置的應用程式可比較 `struct_size` 與 `offsetof()`，判斷哪些欄位已填入。
+- 之後的 minor 版本只會在尾端新增欄位，既有 offset 不變。
+- `gvfg_event_t.mode` 是巢狀的 `gvfg_video_mode_t`，SDK 也會設定它的 `struct_size`。
 
 ### 1.1 公開常數
 
@@ -25,6 +36,13 @@ SDK 3.2.0 將 OSD 函式與型別從 `gvfg_capture.h`／`gvfg.dll` 移到 `gvfg_
 | ----------------------- | ------------:| ----------------------------- |
 | `GVFG_MAX_DEVICES`      | 16           | 一次最多列舉的裝置數                    |
 | `GVFG_TIMEOUT_INFINITE` | `UINT32_MAX` | 無限等待；`timeout_ms == 0` 則完全不等待 |
+| `GVFG_API_VERSION_MAJOR`、`_MINOR`、`_PATCH` | 4、0、0 | 標頭的 API 版本 |
+| `GVFG_API_VERSION`      | 巨集          | 標頭的 `GVFG_MAKE_API_VERSION(MAJOR, MINOR, PATCH)` |
+
+| 巨集 | 說明 |
+| --- | --- |
+| `GVFG_MAKE_API_VERSION(major, minor, patch)` | 將版本編碼為 `major << 22 \| minor << 12 \| patch` |
+| `GVFG_API_VERSION_GET_MAJOR(v)`、`_GET_MINOR(v)`、`_GET_PATCH(v)` | 解碼 `gvfg_get_api_version()` 回傳的版本 |
 
 ### 1.2 `gvfg_status_t`
 
@@ -104,7 +122,7 @@ SDK 3.2.0 將 OSD 函式與型別從 `gvfg_capture.h`／`gvfg.dll` 移到 `gvfg_
 
 ### 1.9 `gvfg_device_info_t`
 
-由 `gvfg_enumerate_devices()` 填入。
+由 `gvfg_enumerate_devices()` 填入。陣列中每個 entry 都要設定 `struct_size`。
 
 | 欄位     | 型別          | 說明                                      |
 | ------ | ----------- | --------------------------------------- |
@@ -173,7 +191,10 @@ session 時重設統計；對已 running 的 channel 再次呼叫 Start 不會�
 | `pixel_format`     | `int`          | `gvfg_pixel_format_t` 值                   |
 | `bit_depth`        | `int`          | 原生 frame 每色彩 channel 的 bit depth          |
 | `frame_id`         | `uint64_t`     | SDK 成功交付序號；每次 channel Start 從 1 重新開始      |
-| `timestamp_ns`     | `uint64_t`     | SDK 交付時間；與 audio 共用 monotonic clock，單位 ns |
+| `timestamp_ns`     | `uint64_t`     | SDK 交付時間，使用 `gvfg_get_clock_ns()` 的時鐘，與 audio 相同 |
+| `frame_rate_num`   | `uint32_t`     | 擷取此 frame 時的輸入幀率分子；見 `gvfg_video_mode_t` |
+| `frame_rate_den`   | `uint32_t`     | 輸入幀率分母；未知時為 `0`                   |
+| `scan`             | `int32_t`      | 擷取此 frame 時輸入的 `gvfg_scan_t`          |
 
 Caller 應把 read 取得的 descriptor 傳回 release；SDK 以 `data + frame_id` 確認目前 held frame。
 
@@ -203,13 +224,14 @@ Caller 應把 read 取得的 descriptor 傳回 release；SDK 以 `data + frame_i
 | `channels`        | `uint32_t`     | interleaved PCM channel 數                 |
 | `bits_per_sample` | `uint32_t`     | 每個 PCM sample 的 bit 數                     |
 | `frame_id`        | `uint64_t`     | SDK 成功交付序號；每次 channel Start 從 1 重新開始      |
-| `timestamp_ns`    | `uint64_t`     | SDK 交付時間；與 video 共用 monotonic clock，單位 ns |
+| `timestamp_ns`    | `uint64_t`     | SDK 交付時間，使用 `gvfg_get_clock_ns()` 的時鐘，與 video 相同 |
 
 與 video 相同，每個 channel 同時只能持有一個 audio frame；release 以
 `data + frame_id` 確認目前 held frame。
 
 Video/audio 的 `timestamp_ns` 可在同一 process/session 內直接比較。它代表 SDK
-交付時間，不代表訊號來源端產生 frame 的時間。
+交付時間，不代表訊號來源端產生 frame 的時間。時鐘是換算成奈秒的 `QueryPerformanceCounter()`，
+見 `gvfg_get_clock_ns()`。
 
 ### 1.16 `gvfg_gpu_output_format_t`
 
@@ -242,8 +264,8 @@ Caller 必須確認尺寸乘法沒有 overflow，並在 conversion 返回前保�
 | `GVFG_EVENT_VIDEO_INPUT_PLUGIN`   | 2   | Video input 已連接     |
 | `GVFG_EVENT_VIDEO_INPUT_UNPLUG`   | 3   | Video input 已中斷     |
 
-SDK 會建立並管理完整的 channel event 集合；使用者直接透過
-`gvfg_poll_channel_event()` 接收。
+SDK 會建立並管理完整的 channel event 集合；使用者透過 `gvfg_poll_channel_event()`
+以 `gvfg_event_t.type` 接收。
 
 ### 1.19 `gvfg_handle`
 
@@ -297,6 +319,86 @@ typedef struct gvfg_handle_t *gvfg_handle;
 
 例如 `0x20261113`、`0x174645` 代表 `2026-11-13 17:46:45`。
 
+### 1.23 輸入影像模式列舉
+
+`gvfg_scan_t`：
+
+| 成員                      | 值   | 說明                    |
+| ----------------------- | ---:| --------------------- |
+| `GVFG_SCAN_UNKNOWN`     | 0   | 輸入未回報 scan 類型        |
+| `GVFG_SCAN_PROGRESSIVE` | 1   | 逐行掃描                  |
+| `GVFG_SCAN_INTERLACED`  | 2   | 隔行掃描；不回報場序           |
+
+`gvfg_input_chroma_t`：
+
+| 成員                          | 值   | 說明          |
+| --------------------------- | ---:| ----------- |
+| `GVFG_INPUT_CHROMA_UNKNOWN` | 0   | 未回報         |
+| `GVFG_INPUT_CHROMA_RGB`     | 1   | RGB         |
+| `GVFG_INPUT_CHROMA_YUV_422` | 2   | YCbCr 4:2:2 |
+| `GVFG_INPUT_CHROMA_YUV_444` | 3   | YCbCr 4:4:4 |
+| `GVFG_INPUT_CHROMA_YUV_420` | 4   | YCbCr 4:2:0 |
+
+`gvfg_colorimetry_t`：
+
+| 成員                         | 值   | 說明                                    |
+| -------------------------- | ---:| ------------------------------------- |
+| `GVFG_COLORIMETRY_UNKNOWN` | 0   | 未回報，或為 RGB／Adobe colorimetry         |
+| `GVFG_COLORIMETRY_BT601`   | 1   | ITU-R BT.601（含 xvYCC601、sYCC601、Adobe YCC601） |
+| `GVFG_COLORIMETRY_BT709`   | 2   | ITU-R BT.709（含 xvYCC709）              |
+| `GVFG_COLORIMETRY_BT2020`  | 3   | ITU-R BT.2020                         |
+
+`gvfg_color_range_t`：
+
+| 成員                         | 值   | 說明                    |
+| -------------------------- | ---:| --------------------- |
+| `GVFG_COLOR_RANGE_UNKNOWN` | 0   | 未回報，或為來源預設值          |
+| `GVFG_COLOR_RANGE_LIMITED` | 1   | Limited（narrow／video）range |
+| `GVFG_COLOR_RANGE_FULL`    | 2   | Full（PC）range         |
+
+### 1.24 `gvfg_video_mode_t`
+
+由 `gvfg_get_channel_video_mode()` 填入，也內嵌於 `gvfg_event_t`。欄位描述的是輸入訊號，
+不代表板卡如何把 RGB 或 4:4:4 輸入轉成交付的 YUY2／Y210 payload。
+
+| 欄位                | 型別         | 說明                                  |
+| ----------------- | ---------- | ----------------------------------- |
+| `connected`       | `int32_t`  | 非 0 表示輸入訊號已 lock                    |
+| `video_interface` | `int32_t`  | `gvfg_video_interface_t`            |
+| `width`、`height`  | `uint32_t` | 有效影像尺寸，單位 pixel；未知時為 0             |
+| `frame_rate_num`  | `uint32_t` | 幀率分子，例如 `60000`；未知時為 0              |
+| `frame_rate_den`  | `uint32_t` | 幀率分母，例如 `1001`；未知時為 0               |
+| `scan`            | `int32_t`  | `gvfg_scan_t`                       |
+| `chroma`          | `int32_t`  | `gvfg_input_chroma_t`               |
+| `colorimetry`     | `int32_t`  | `gvfg_colorimetry_t`                |
+| `range`           | `int32_t`  | `gvfg_color_range_t`                |
+| `bit_depth`       | `uint32_t` | 輸入每分量位元數；未知時為 0                    |
+
+欄位來源：
+
+| 欄位            | SDI                                       | HDMI                                  |
+| ------------- | ----------------------------------------- | ------------------------------------- |
+| 幀率            | SDI 幀率代碼，例如 `30000/1001`                 | 整數幀率，`den = 1`；無法區分 59.94 Hz 與 60 Hz |
+| `scan`        | 逐行或隔行                                     | `GVFG_SCAN_UNKNOWN`                   |
+| `chroma`      | `GVFG_INPUT_CHROMA_YUV_422`               | HDMI color format 代碼                  |
+| `colorimetry` | SMPTE 預設值：720 線以上為 BT.709，以下為 BT.601；不解析 ST 352 colorimetry | HDMI color space 代碼；RGB 與 Adobe RGB 回報 unknown |
+| `range`       | Limited                                   | HDMI color space 代碼；default RGB 回報 unknown |
+| `bit_depth`   | 10                                        | HDMI 輸入位深                             |
+
+### 1.25 `gvfg_event_t`
+
+由 `gvfg_poll_channel_event()` 填入。
+
+| 欄位              | 型別                  | 說明                                         |
+| --------------- | ------------------- | ------------------------------------------ |
+| `type`          | `int32_t`           | `gvfg_event_type_t`                        |
+| `timestamp_ns`  | `uint64_t`          | 事件放入 queue 的時間，使用 `gvfg_get_clock_ns()` 的時鐘 |
+| `last_frame_id` | `uint64_t`          | 事件前最後交付的 video `frame_id`；沒有則為 0         |
+| `mode`          | `gvfg_video_mode_t` | 事件後的輸入影像模式；固定為最後一個成員                  |
+
+SDK 會在事件放入 queue 前更新 signal 與 video mode cache，因此在下一個事件之前，`mode` 與
+`last_frame_id` 之後交付的 frame 一致。`GVFG_EVENT_VIDEO_INPUT_UNPLUG` 時 `mode.connected` 為 0。
+
 ## 2. GVFG API 函式
 
 說明 `gvfg_capture.h` 的所有公開函式。
@@ -306,18 +408,20 @@ typedef struct gvfg_handle_t *gvfg_handle;
 ### 2.1 `gvfg_enumerate_devices`
 
 ```c
-int gvfg_enumerate_devices(/* [out] */ gvfg_device_info_t *out_devices,
+int gvfg_enumerate_devices(/* [in, out] */ gvfg_device_info_t *out_devices,
                            /* [in] */ int max_devices);
 ```
 
 參數：
 
-- `out_devices`：接收裝置資料的陣列；只查數量時傳 `NULL`。
+- `out_devices`：接收裝置資料的陣列；只查數量時傳 `NULL`。每個 entry 都要設定 `struct_size`；
+  SDK 以 `out_devices[0].struct_size` 逐一走訪陣列。
 - `max_devices`：陣列可容納的項目數；超過 `GVFG_MAX_DEVICES` 會被截斷。當
   `out_devices == NULL` 時應傳 0。
 
 回傳值：有提供 output array 時為實際寫入數量；只查數量時為可用裝置數；沒有裝置
-時為 0。此函式回傳數量，不回傳 `gvfg_status_t`。
+時為 0；`out_devices[0].struct_size` 無效時回傳 `GVFG_EINVAL`。除此之外此函式回傳數量，
+不回傳 `gvfg_status_t`。
 
 ### 2.2 `gvfg_create`
 
@@ -403,7 +507,7 @@ gvfg_status_t gvfg_get_chip_info(
 
 void print_chip_info(gvfg_handle handle)
 {
-    gvfg_chip_info_t info = {0};
+    gvfg_chip_info_t info = {sizeof(gvfg_chip_info_t)};
     if (gvfg_get_chip_info(handle, &info) == GVFG_OK) {
         char date[9];
         char time[9];
@@ -602,17 +706,40 @@ gvfg_status_t gvfg_gpu_convert_to_nv12(
 ```c
 gvfg_status_t gvfg_poll_channel_event(/* [in] */ gvfg_handle handle,
                                       /* [in] */ int channel_index,
-                                      /* [out] */ gvfg_event_type_t *out_event_type,
+                                      /* [in, out] */ gvfg_event_t *out_event,
                                       /* [in] */ uint32_t timeout_ms);
 ```
 
 - `handle`：running session。
-- `out_event_type`：接收一個 `gvfg_event_type_t` 事件種類，不可為 NULL。
+- `out_event`：接收一個 `gvfg_event_t`，不可為 NULL，且須設定 `struct_size`。只有回傳 `GVFG_OK`
+  時才會寫入。
 - `timeout_ms`：規則與 read 相同。
 - `GVFG_OK`：成功取出一個事件。
-- `GVFG_EINVAL`：handle 或 output pointer 為 NULL。
+- `GVFG_EINVAL`：handle 或 output pointer 為 NULL，或 `struct_size` 無效。
 - `GVFG_ESTATE`：未 running，或等待時被 stop。
 - `GVFG_ETIMEOUT`：期限內沒有事件。
+
+每個 channel 的 queue 保留最新 64 個事件，滿了會丟棄較舊的事件；start 與 stop 會清空 queue。
+
+### 2.17a `gvfg_get_channel_event_wait_handle`
+
+```c
+gvfg_status_t gvfg_get_channel_event_wait_handle(/* [in] */ gvfg_handle handle,
+                                                 /* [in] */ int channel_index,
+                                                 /* [out] */ void **out_wait_handle);
+```
+
+- `out_wait_handle`：接收 Win32 `HANDLE`（型別為 `void *`），是一個 manual-reset event，在該
+  channel 的事件 queue 至少有一個事件時處於 signaled。
+- `GVFG_OK`：成功。
+- `GVFG_EINVAL`：handle 或 `out_wait_handle` 為 NULL。
+- `GVFG_ESTATE`：指定 channel 尚未 open。
+- `GVFG_EIO`：SDK 無法建立 event。
+
+以 `WaitForSingleObject()` 或 `WaitForMultipleObjects()` 等待此 handle，再以
+`gvfg_poll_channel_event(handle, channel, &event, 0)` 取完 queue，直到回傳 `GVFG_ETIMEOUT` 或
+`GVFG_ESTATE`。Handle 由 SDK 擁有：不可關閉、set 或 reset；有效到 `gvfg_destroy()`，queue 為空時
+（包括 stop 之後）不會處於 signaled。
 
 ### 2.18 `gvfg_stop`
 
@@ -656,6 +783,27 @@ Channel 尚未 running 時，此 API 會更新目前的 signal status；running 
 觀察到的狀態。Format changed、input plug-in 與 input unplug event 發生後，後續查詢會
 反映更新後的狀態。
 
+### 2.20a `gvfg_get_channel_video_mode`
+
+```c
+gvfg_status_t gvfg_get_channel_video_mode(
+    /* [in] */ gvfg_handle handle,
+    /* [in] */ int channel_index,
+    /* [in, out] */ gvfg_video_mode_t *out_mode);
+```
+
+- `out_mode`：接收輸入影像模式，不可為 NULL，且須設定 `struct_size`。
+- `GVFG_OK`：查詢成功；沒有訊號時仍成功，但 `connected == 0`。
+- `GVFG_EINVAL`：handle 或 output pointer 為 NULL，或 `struct_size` 無效。
+- `GVFG_ESTATE`：指定 channel 尚未 open。
+- `GVFG_ETIMEOUT`：訊號變更後 cache 正在更新。
+- Capture I/O 失敗時可能回傳 `GVFG_EIO`。
+
+Start 前此 API 會查詢 capture backend；running 期間回傳 SDK cache。Cache 在 start 時，以及處理每個
+format changed、input plug-in 或 input unplug event 並放入 queue 之前更新。SDI 或 HDMI 輸入查詢
+失敗時，呼叫仍會成功，但幀率與色彩欄位維持未知。各欄位來源見
+[1.24 `gvfg_video_mode_t`](#124-gvfg_video_mode_t)。
+
 ### 2.21 `gvfg_get_channel_runtime_info`
 
 ```c
@@ -678,11 +826,27 @@ const char *gvfg_get_version(void);
 const char *gvfg_get_gigabyte_lib_version(void);
 ```
 
-- 回傳目前實際載入的 GVFG runtime DLL 版本，例如 `"3.1.0"`。
+- 回傳目前實際載入的 GVFG runtime DLL 版本，例如 `"4.0.0"`。
 - 回傳值是靜態 null-terminated 字串，caller 不可 free。
 - 可用於 log、問題回報，以及確認 header、DLL 是否來自同一版本。
 - `gvfg_get_gigabyte_lib_version()` 回傳編譯進目前 runtime 的 GigabyteLib 版本常數，
   不是執行時查詢的 driver／FPGA 版本；同樣是靜態字串，不需要 handle，也不可 free。
+
+### 2.22a `gvfg_get_api_version`／`gvfg_get_clock_ns`
+
+```c
+uint32_t gvfg_get_api_version(void);
+uint64_t gvfg_get_clock_ns(void);
+```
+
+- `gvfg_get_api_version()` 回傳目前載入的 `gvfg.dll` 的 API 版本，以 `GVFG_MAKE_API_VERSION()`
+  編碼。呼叫其他函式前，先以 `GVFG_API_VERSION_GET_MAJOR()` 取出主版本並與
+  `GVFG_API_VERSION_MAJOR` 比較；主版本不同代表標頭、import library 與 DLL 不是同一組。
+- `gvfg_get_clock_ns()` 回傳所有 `timestamp_ns` 使用的時鐘目前時間。此時鐘是換算成奈秒的
+  `QueryPerformanceCounter()`：
+  `ns = (qpc / qpf) * 1000000000 + (qpc % qpf) * 1000000000 / qpf`，其中 `qpf` 為
+  `QueryPerformanceFrequency()`。在 MSVC 建置中與 `std::chrono::steady_clock` 數值相同。
+- 兩者都不需要 handle。
 
 ### 2.23 `gvfg_pixel_format_name`
 

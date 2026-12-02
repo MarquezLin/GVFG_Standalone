@@ -1,6 +1,7 @@
 #include "gvfg_capture.h"
 
 #include "d3d_conversion_pipeline.h"
+#include "gvfg_struct_size.h"
 
 #include <d3d11_4.h>
 #include <dxgi.h>
@@ -14,12 +15,12 @@
 using Microsoft::WRL::ComPtr;
 
 #if INTPTR_MAX == INT64_MAX
-static_assert(sizeof(gvfg_gpu_output_buffer_t) == 24,
-              "gvfg_gpu_output_buffer_t x64 ABI must remain frozen");
-static_assert(offsetof(gvfg_gpu_output_buffer_t, data) == 0);
-static_assert(offsetof(gvfg_gpu_output_buffer_t, data_size) == 8);
-static_assert(offsetof(gvfg_gpu_output_buffer_t, row_bytes) == 16);
-static_assert(offsetof(gvfg_gpu_output_buffer_t, pixel_format) == 20);
+static_assert(sizeof(gvfg_gpu_output_buffer_t) == 32,
+              "gvfg_gpu_output_buffer_t x64 4.0 ABI must remain frozen");
+static_assert(offsetof(gvfg_gpu_output_buffer_t, data) == 8);
+static_assert(offsetof(gvfg_gpu_output_buffer_t, data_size) == 16);
+static_assert(offsetof(gvfg_gpu_output_buffer_t, row_bytes) == 24);
+static_assert(offsetof(gvfg_gpu_output_buffer_t, pixel_format) == 28);
 #endif
 
 namespace
@@ -194,7 +195,9 @@ extern "C" GVFG_API gvfg_status_t gvfg_gpu_convert_to_buffer(
     const gvfg_frame_t *source,
     const gvfg_gpu_output_buffer_t *output)
 {
-    if (!source || !output || !output->data ||
+    if (!gvfg::internal::has_valid_struct_size(source) ||
+        !gvfg::internal::has_valid_struct_size(output) ||
+        !output->data ||
         source->width <= 0 || source->height <= 0 ||
         output->row_bytes <= 0)
         return GVFG_EINVAL;
@@ -238,6 +241,7 @@ gvfg_status_t convertToFormat(const gvfg_frame_t *source,
                               gvfg_gpu_output_format_t format)
 {
     gvfg_gpu_output_buffer_t output{};
+    output.struct_size = sizeof(output);
     output.data = destination;
     output.data_size = destinationSize;
     output.row_bytes = rowBytes;

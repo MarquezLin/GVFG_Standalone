@@ -49,6 +49,11 @@ namespace gvfg::internal
         gvfg_status_t get_signal_status(gvfg_signal_status_t &out,
                                         bool verifyRequestedFormat);
         gvfg_status_t get_cached_signal_status(gvfg_signal_status_t &out) const;
+        // Before start this queries the backend; while running it returns the
+        // mode cached at start or by the last signal-event recovery.
+        gvfg_status_t get_video_mode(gvfg_video_mode_t &out);
+        // Never queries the backend; safe from the signal-event callback.
+        gvfg_status_t get_cached_video_mode(gvfg_video_mode_t &out) const;
         gvfg_status_t get_device_capabilities(gvfg_debug_device_capabilities_t &out);
         gvfg_status_t get_sdi_info(gvfg_sdi_info_t &out);
         gvfg_status_t get_hdmi_audio_info(gvfg_hdmi_audio_info_t &out);
@@ -86,6 +91,9 @@ namespace gvfg::internal
         gvfg_status_t wait_for_recovery(uint32_t timeoutMs);
         gvfg_status_t refresh_video_info();
         gvfg_status_t refresh_audio_info();
+        // Rebuilds cached_mode_ from cached_signal_ plus the SDI or HDMI input
+        // info. Call without holding state_mutex_ or capture_mutex_.
+        void refresh_video_mode();
         gvfg_status_t from_vendor(GVFG_HRESULT result, const char *apiName);
         gvfg_status_t reject(gvfg_status_t status, const char *message) const;
         void record_get_frame_timing(double elapsedUs);
@@ -107,6 +115,7 @@ namespace gvfg::internal
         gvfg_pixel_format_t requested_video_format_ = GVFG_PIXFMT_UNKNOWN;
         bool audio_info_valid_ = false;
         gvfg_signal_status_t cached_signal_{};
+        gvfg_video_mode_t cached_mode_{};
         GVFG_VIDEO_INFO video_info_{};
         GVFG_AUDIO_INFO audio_info_{};
         uint32_t channel_ = 0;

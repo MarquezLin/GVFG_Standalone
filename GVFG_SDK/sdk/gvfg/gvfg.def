@@ -21,14 +21,18 @@ EXPORTS
     gvfg_gpu_convert_to_rgb10a2
     gvfg_gpu_convert_to_nv12
     gvfg_poll_channel_event
+    gvfg_get_channel_event_wait_handle
     gvfg_stop
     gvfg_stop_channel
     gvfg_get_channel_signal_status
+    gvfg_get_channel_video_mode
     gvfg_get_channel_sdi_info
     gvfg_get_channel_hdmi_audio_info
     gvfg_get_channel_hdmi_info
     gvfg_get_chip_info
     gvfg_get_channel_runtime_info
+    gvfg_get_api_version
+    gvfg_get_clock_ns
     gvfg_get_version
     gvfg_get_gigabyte_lib_version
     gvfg_pixel_format_name

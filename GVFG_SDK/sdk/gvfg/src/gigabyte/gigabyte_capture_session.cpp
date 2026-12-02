@@ -78,6 +78,91 @@ namespace
                                                                              : 0u;
     }
 
+    void sdi_frame_rate(gvfg_sdi_fps_t fps, uint32_t &num, uint32_t &den)
+    {
+        num = 0;
+        den = 0;
+        switch (fps)
+        {
+        case GVFG_SDI_INPUT_FPS_23_98: num = 24000; den = 1001; break;
+        case GVFG_SDI_INPUT_FPS_24: num = 24; den = 1; break;
+        case GVFG_SDI_INPUT_FPS_47_95: num = 48000; den = 1001; break;
+        case GVFG_SDI_INPUT_FPS_25: num = 25; den = 1; break;
+        case GVFG_SDI_INPUT_FPS_29_97: num = 30000; den = 1001; break;
+        case GVFG_SDI_INPUT_FPS_30: num = 30; den = 1; break;
+        case GVFG_SDI_INPUT_FPS_48: num = 48; den = 1; break;
+        case GVFG_SDI_INPUT_FPS_50: num = 50; den = 1; break;
+        case GVFG_SDI_INPUT_FPS_59_94: num = 60000; den = 1001; break;
+        case GVFG_SDI_INPUT_FPS_60: num = 60; den = 1; break;
+        default: break;
+        }
+    }
+
+    // SDI carries no colorimetry the backend decodes, so use the SMPTE
+    // defaults for the raster: BT.709 for HD and above, BT.601 for SD.
+    void apply_sdi_mode(const gvfg_sdi_info_t &sdi, gvfg_video_mode_t &mode)
+    {
+        if (!sdi.connected)
+            return;
+        sdi_frame_rate(sdi.fps, mode.frame_rate_num, mode.frame_rate_den);
+        mode.scan = sdi.progressive ? GVFG_SCAN_PROGRESSIVE : GVFG_SCAN_INTERLACED;
+        mode.chroma = GVFG_INPUT_CHROMA_YUV_422;
+        if (mode.height >= 720)
+            mode.colorimetry = GVFG_COLORIMETRY_BT709;
+        else if (mode.height > 0)
+            mode.colorimetry = GVFG_COLORIMETRY_BT601;
+        mode.range = GVFG_COLOR_RANGE_LIMITED;
+        mode.bit_depth = 10;
+    }
+
+    // HDMI color space codes (GVFG_HDMI_VIDEO_CS): bits 0-1 select RGB,
+    // BT.601, BT.709 or the extended table in bits 2-4; bits 6-7 carry the
+    // quantization range, whose meaning differs between RGB and YCbCr.
+    void apply_hdmi_mode(const gvfg_hdmi_info_t &hdmi, gvfg_video_mode_t &mode)
+    {
+        if (!hdmi.connected)
+            return;
+        if (hdmi.fps != 0)
+        {
+            mode.frame_rate_num = hdmi.fps;
+            mode.frame_rate_den = 1;
+        }
+        switch (hdmi.color_format)
+        {
+        case GVFG_HDMI_CF_RGB: mode.chroma = GVFG_INPUT_CHROMA_RGB; break;
+        case GVFG_HDMI_CF_YUV_422: mode.chroma = GVFG_INPUT_CHROMA_YUV_422; break;
+        case GVFG_HDMI_CF_YUV_444: mode.chroma = GVFG_INPUT_CHROMA_YUV_444; break;
+        case GVFG_HDMI_CF_YUV_420: mode.chroma = GVFG_INPUT_CHROMA_YUV_420; break;
+        default: break;
+        }
+        mode.bit_depth = hdmi.bit_depth;
+
+        const uint32_t code = hdmi.color_space;
+        if (code == GVFG_HDMI_CS_AUTO || code > 0xFFu)
+            return;
+        const uint32_t matrix = code & 0x3u;
+        const uint32_t extended = (code >> 2) & 0x7u;
+        const uint32_t quantization = (code >> 6) & 0x3u;
+        if (matrix == 0)
+        {
+            mode.range = quantization == 2 ? GVFG_COLOR_RANGE_FULL
+                         : quantization == 1 ? GVFG_COLOR_RANGE_LIMITED
+                                             : GVFG_COLOR_RANGE_UNKNOWN;
+            return;
+        }
+        mode.range = quantization == 1 ? GVFG_COLOR_RANGE_FULL : GVFG_COLOR_RANGE_LIMITED;
+        if (matrix == 1)
+            mode.colorimetry = GVFG_COLORIMETRY_BT601;
+        else if (matrix == 2)
+            mode.colorimetry = GVFG_COLORIMETRY_BT709;
+        else if (extended == 0 || extended == 2 || extended == 3)
+            mode.colorimetry = GVFG_COLORIMETRY_BT601; // xvYCC601, sYCC601, AdobeYCC601
+        else if (extended == 1)
+            mode.colorimetry = GVFG_COLORIMETRY_BT709; // xvYCC709
+        else if (extended == 5 || extended == 6)
+            mode.colorimetry = GVFG_COLORIMETRY_BT2020;
+    }
+
 }
 
 namespace gvfg::internal
@@ -192,6 +277,7 @@ namespace gvfg::internal
             audio_info_valid_ = false;
             cached_signal_ = {};
             cached_signal_.channel = channel_;
+            cached_mode_ = {};
             video_info_ = {};
             audio_info_ = {};
         }
@@ -627,7 +713,70 @@ namespace gvfg::internal
             return openStatus;
         const gvfg_status_t status = reset_frame_events();
         configured_ = status == GVFG_OK;
+        if (configured_)
+            refresh_video_mode();
         return status;
+    }
+
+    void GigabyteCaptureSession::refresh_video_mode()
+    {
+        gvfg_signal_status_t signal{};
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            signal = cached_signal_;
+        }
+
+        gvfg_video_mode_t mode{};
+        mode.connected = signal.connected ? 1 : 0;
+        mode.video_interface = signal.video_interface;
+        if (signal.connected)
+        {
+            mode.width = signal.width > 0 ? static_cast<uint32_t>(signal.width) : 0u;
+            mode.height = signal.height > 0 ? static_cast<uint32_t>(signal.height) : 0u;
+            // A failed input-info query leaves the rate and color fields
+            // unknown; it does not fail capture.
+            if (signal.video_interface == GVFG_INPUT_INTERFACE_HDMI)
+            {
+                gvfg_hdmi_info_t hdmi{};
+                if (get_hdmi_info(hdmi) == GVFG_OK)
+                    apply_hdmi_mode(hdmi, mode);
+            }
+            else
+            {
+                gvfg_sdi_info_t sdi{};
+                if (get_sdi_info(sdi) == GVFG_OK)
+                    apply_sdi_mode(sdi, mode);
+            }
+        }
+
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        cached_mode_ = mode;
+    }
+
+    gvfg_status_t GigabyteCaptureSession::get_video_mode(gvfg_video_mode_t &out)
+    {
+        out = {};
+        if (!running_)
+        {
+            gvfg_signal_status_t signal{};
+            const gvfg_status_t status = get_signal_status(signal, false);
+            if (status != GVFG_OK)
+                return status;
+            refresh_video_mode();
+        }
+        return get_cached_video_mode(out);
+    }
+
+    gvfg_status_t GigabyteCaptureSession::get_cached_video_mode(gvfg_video_mode_t &out) const
+    {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        out = {};
+        if (recovery_pending_)
+            return GVFG_ETIMEOUT;
+        if (!video_info_valid_)
+            return video_info_status_;
+        out = cached_mode_;
+        return GVFG_OK;
     }
 
     gvfg_status_t GigabyteCaptureSession::reset_frame_events()
@@ -760,6 +909,7 @@ namespace gvfg::internal
 
         std::lock_guard<std::mutex> captureLock(capture_mutex_);
         gvfg_signal_status_t signal{};
+        gvfg_video_mode_t mode{};
         size_t bytes = 0;
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
@@ -769,7 +919,10 @@ namespace gvfg::internal
                 return GVFG_ETIMEOUT;
             if (!video_info_valid_)
                 return video_info_status_;
+            // Snapshot under the generation check: a signal event during the
+            // vendor read below must not change this frame's metadata.
             signal = cached_signal_;
+            mode = cached_mode_;
             bytes = video_info_.cbBufSize;
         }
         if (!signal.connected || signal.width == 0 || signal.height == 0)
@@ -816,6 +969,9 @@ namespace gvfg::internal
         out.row_stride_bytes = static_cast<int>(bytes / signal.height);
         out.pixel_format = signal.pixel_format;
         out.bit_depth = signal.bit_depth;
+        out.frame_rate_num = mode.frame_rate_num;
+        out.frame_rate_den = mode.frame_rate_den;
+        out.scan = mode.scan;
         ++video_frames_from_lib_;
         frame_held_ = true;
         held_zero_copy_data_ = zeroCopyData;
@@ -1114,6 +1270,7 @@ namespace gvfg::internal
             previousAudioValid = audio_info_valid_;
             cached_signal_ = {};
             cached_signal_.channel = channel_;
+            cached_mode_ = {};
             video_info_ = {};
             audio_info_ = {};
             video_info_valid_ = unplugged;
@@ -1164,10 +1321,15 @@ namespace gvfg::internal
                     audioStatus = refresh_audio_info();
             }
 
+            // Frames read after recovery and the queued event both see this mode.
+            if (status == GVFG_OK)
+                refresh_video_mode();
+
             {
                 std::lock_guard<std::mutex> lock(state_mutex_);
                 if (status != GVFG_OK)
                 {
+                    cached_mode_ = {};
                     video_info_valid_ = false;
                     audio_info_valid_ = false;
                     video_info_status_ = status;

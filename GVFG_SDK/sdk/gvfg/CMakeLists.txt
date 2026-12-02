@@ -37,9 +37,18 @@ target_include_directories(gvfg
         ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/GigabyteLib
 )
 
+string(REPLACE "." ";" _gvfg_version_parts "${GVFG_SDK_VERSION}")
+list(GET _gvfg_version_parts 0 _gvfg_version_major)
+list(GET _gvfg_version_parts 1 _gvfg_version_minor)
+list(GET _gvfg_version_parts 2 _gvfg_version_patch)
+
+# The version parts are checked against GVFG_API_VERSION_* in gvfg_capture.h.
 target_compile_definitions(gvfg PRIVATE
     GVFG_BUILD
     GVFG_VERSION_STRING="${GVFG_SDK_VERSION}"
+    GVFG_VERSION_MAJOR=${_gvfg_version_major}
+    GVFG_VERSION_MINOR=${_gvfg_version_minor}
+    GVFG_VERSION_PATCH=${_gvfg_version_patch}
 )
 
 target_compile_definitions(gvfg PRIVATE

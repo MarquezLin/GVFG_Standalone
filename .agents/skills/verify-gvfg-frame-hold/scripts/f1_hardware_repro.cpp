@@ -99,7 +99,7 @@ int main()
     int warm = 0;
     for (int i = 0; i < 20 && warm < 5; ++i)
     {
-        gvfg_frame_t frame{};
+        gvfg_frame_t frame{sizeof(gvfg_frame_t)};
         if (gvfg_read_channel_frame(handle, GVFG_CHANNEL_0, &frame, 1000) == GVFG_OK)
         {
             ++warm;
@@ -121,7 +121,7 @@ int main()
     gvfg_status_t releaseStatus = GVFG_ETIMEOUT;
     bool released = false;
     std::thread reader([&] {
-        gvfg_frame_t frame{};
+        gvfg_frame_t frame{sizeof(gvfg_frame_t)};
         readStatus = gvfg_read_channel_frame(handle, GVFG_CHANNEL_0, &frame, 2000);
         if (readStatus == GVFG_OK)
         {
@@ -154,7 +154,7 @@ int main()
     gvfg_status_t nextRelease = GVFG_ETIMEOUT;
     for (int i = 0; i < 5 && nextRead != GVFG_OK; ++i)
     {
-        gvfg_frame_t frame{};
+        gvfg_frame_t frame{sizeof(gvfg_frame_t)};
         nextRead = gvfg_read_channel_frame(handle, GVFG_CHANNEL_0, &frame, 1000);
         if (nextRead == GVFG_OK)
             nextRelease = gvfg_release_channel_frame(handle, GVFG_CHANNEL_0, &frame);
