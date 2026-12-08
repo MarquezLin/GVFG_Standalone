@@ -125,7 +125,7 @@ try {
 finally { Pop-Location }
 
 # ---- is the verification still in step with the code? ---------------------
-$syncCommit = '8114f6a'
+$syncCommit = 'a838bed'
 $covered = @('GVFG_SDK/sdk/gvfg/src/gvfg_capture.cpp', 'GVFG_SDK/sdk/gvfg/src/gigabyte/gigabyte_capture_session.cpp',
              'GVFG_SDK/sdk/gvfg/src/gigabyte/gigabyte_capture_session.h')
 $changed = git -C $repo diff --name-only $syncCommit -- @covered

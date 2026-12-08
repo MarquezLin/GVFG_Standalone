@@ -154,7 +154,7 @@ matches the code. Never weaken an invariant and never drop a thread to get a pas
 `start`, `stop`, `readFrame`, `releaseFrame`, `releaseHeldFrameForStop`), and
 `GVFG_SDK/sdk/gvfg/src/gigabyte/gigabyte_capture_session.cpp` with its `.h` (`start_stream`, `stop_stream`,
 `wait_frame`, `release_frame`, `handle_signal_event`, `restart_stream_after_signal_change`,
-`wait_for_recovery`). **Sync commit: `8114f6a`** (SDK 4.0.0 versioned structures, video mode and events). The
+`wait_for_recovery`). **Sync commit: `a838bed`** (SDK 4.0.1: live-handle checks in the extern "C" entry points). The
 model was last confirmed against the code at this commit. That commit added steps that touch no modelled variable:
 the video mode refresh during recovery, the mode snapshot in `wait_frame`, and the event payload. The payload is
 built under the session's callback lock and takes `state_mutex_`, then `frameMutex`, then `eventMutex`, one at a
