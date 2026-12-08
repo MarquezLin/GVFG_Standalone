@@ -6,36 +6,61 @@
  * Include only this header in customer applications. Driver/backend headers
  * are implementation details behind gvfg.dll.
  *
- * Minimal capture flow:
+ * IMPORTANT (since 4.0): every structure passed to the SDK must have its first
+ * field, struct_size, set to sizeof(that structure) before the call.
+ * Zero-initializing alone (`gvfg_frame_t frame = {0};`) leaves struct_size at
+ * 0, and the call fails with GVFG_EINVAL. See "Versioned structures" below.
  *
+ * Minimal capture flow (check every return value):
+ *
+ *   // 1. Confirm the header and gvfg.dll belong to the same major version.
  *   if (GVFG_API_VERSION_GET_MAJOR(gvfg_get_api_version()) != GVFG_API_VERSION_MAJOR)
- *       return; // Header and DLL are from different major versions.
+ *       return;
  *
+ *   // 2. Enumerate devices. Set struct_size in EVERY entry, not only [0].
  *   gvfg_device_info_t devices[GVFG_MAX_DEVICES] = {0};
  *   for (int i = 0; i < GVFG_MAX_DEVICES; ++i)
  *       devices[i].struct_size = sizeof(gvfg_device_info_t);
  *   const int count = gvfg_enumerate_devices(devices, GVFG_MAX_DEVICES);
  *   if (count <= 0)
- *       return;
+ *       return; // 0: no device. GVFG_EINVAL: struct_size was not set.
  *
+ *   // 3. Create a session and open device 0, channel 0.
  *   gvfg_handle h = NULL;
  *   if (gvfg_create(&h) != GVFG_OK)
  *       return;
- *   if (gvfg_open_channel(h, 0, GVFG_CHANNEL_0) != GVFG_OK ||
- *       gvfg_start_channel(h, GVFG_CHANNEL_0) != GVFG_OK) {
+ *   gvfg_status_t st = gvfg_open_channel(h, 0, GVFG_CHANNEL_0);
+ *
+ *   // 4. Optional settings go after open and before start, for example:
+ *   //    gvfg_set_channel_audio_enabled(h, GVFG_CHANNEL_0, 1);
+ *   //    gvfg_set_channel_video_format(h, GVFG_CHANNEL_0, GVFG_PIXFMT_YUY2);
+ *
+ *   // 5. Start capture.
+ *   if (st == GVFG_OK)
+ *       st = gvfg_start_channel(h, GVFG_CHANNEL_0);
+ *   if (st != GVFG_OK) {
+ *       char detail[512] = {0};
+ *       gvfg_get_channel_last_sdk_error_detail(h, GVFG_CHANNEL_0, detail, sizeof(detail));
+ *       printf("GVFG failed: %s | %s\n", gvfg_strerror(st), detail);
  *       gvfg_destroy(h);
  *       return;
  *   }
  *
+ *   // 6. Read frames. Set struct_size again for every new frame variable.
  *   while (running) {
  *       gvfg_frame_t frame = { sizeof(gvfg_frame_t) };
- *       if (gvfg_read_channel_frame(h, GVFG_CHANNEL_0, &frame, 1000) == GVFG_OK) {
- *           // Use frame.data before releasing the frame.
- *           gvfg_release_channel_frame(h, GVFG_CHANNEL_0, &frame);
- *       }
+ *       st = gvfg_read_channel_frame(h, GVFG_CHANNEL_0, &frame, 1000);
+ *       if (st == GVFG_ETIMEOUT)
+ *           continue;           // No frame yet; nothing to release.
+ *       if (st != GVFG_OK)
+ *           break;              // frame.data is NULL here; do not use it.
+ *       // Use frame.data (frame.width x frame.height, frame.row_stride_bytes)
+ *       // here, then release the frame exactly once.
+ *       gvfg_release_channel_frame(h, GVFG_CHANNEL_0, &frame);
  *   }
  *
- *   gvfg_stop(h);
+ *   // 7. Stop and destroy.
+ *   gvfg_stop_channel(h, GVFG_CHANNEL_0);
  *   gvfg_destroy(h);
  *
  * Versioned structures (since 4.0):
@@ -43,6 +68,11 @@
  *   sizeof(type) before passing the structure to any GVFG API, for input and
  *   output alike: `gvfg_frame_t frame = { sizeof(gvfg_frame_t) };`.
  * - A struct_size smaller than the 4.0 size of that type returns GVFG_EINVAL.
+ *   gvfg_get_channel_last_sdk_error_detail() then names the parameter and the
+ *   struct_size it received, e.g. "out_frame->struct_size is 0".
+ * - Upgrading from 3.x: search your code for every gvfg_*_t variable and
+ *   initialize it as `T value = { sizeof(T) };`. A zero-initialized
+ *   `T value = {0};` still compiles, so the compiler will not point these out.
  * - Output: the SDK writes at most the size it knows and sets struct_size to
  *   the number of bytes it wrote. A newer application running on an older
  *   DLL can compare struct_size with offsetof() to see which fields are valid.
@@ -92,7 +122,7 @@
  */
 #define GVFG_API_VERSION_MAJOR 4
 #define GVFG_API_VERSION_MINOR 0
-#define GVFG_API_VERSION_PATCH 0
+#define GVFG_API_VERSION_PATCH 1
 #define GVFG_MAKE_API_VERSION(major, minor, patch) \
     ((((uint32_t)(major)) << 22) | (((uint32_t)(minor)) << 12) | ((uint32_t)(patch)))
 #define GVFG_API_VERSION_GET_MAJOR(version) (((uint32_t)(version)) >> 22)
@@ -843,7 +873,7 @@ extern "C"
         GVFG_PARAM_IN int channel_index,
         GVFG_PARAM_INOUT gvfg_runtime_info_t *out_info);
 
-    /* Return the loaded GVFG runtime DLL version, for example "4.0.0". */
+    /* Return the loaded GVFG runtime DLL version, for example "4.0.1". */
     GVFG_API const char *gvfg_get_version(void);
 
     /* Return the GigabyteLib version compiled into the loaded GVFG runtime DLL. */

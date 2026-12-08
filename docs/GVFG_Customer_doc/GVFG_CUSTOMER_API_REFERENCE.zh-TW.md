@@ -2,19 +2,115 @@
 
 [English](GVFG_CUSTOMER_API_REFERENCE.md) | 繁體中文
 
-SDK 4.0.0。Capture、OSD 與 Playback 是三個 DLL；Capture 與 Playback 使用各自的 API 與狀態碼，
+SDK 4.0.1。Capture、OSD 與 Playback 是三個 DLL；Capture 與 Playback 使用各自的 API 與狀態碼，
 OSD 使用 Capture 的 `gvfg_status_t`。
 
 SDK 4.0.0 變更擷取 ABI：每個公開擷取結構都以 `struct_size` 開頭，`gvfg_poll_channel_event()`
 改為回傳 `gvfg_event_t`，並新增輸入影像模式、時鐘與 API 版本查詢。使用本版 header、import library
-與 DLL 重新編譯；不可混用 3.x 的二進位檔案。遷移步驟見
-[使用手冊：SDK 4.0.0 介面遷移](../GVFG_CUSTOMER_API.zh-TW.md#sdk-400-介面遷移)。
+與 DLL 重新編譯；不可混用 3.x 的二進位檔案。從 3.x 升級請先閱讀
+[第 0 節](#0-從-sdk-3x-遷移到-400)。
 
+- [從 SDK 3.x 遷移](#0-從-sdk-3x-遷移到-400)
 - [擷取型別與常數](#1-gvfg-api-結構與常數)
 - [擷取函式](#2-gvfg-api-函式)
 - [OSD API](#3-osd-api)
 - [播放影像型別](#4-playback-使用的影像型別)
 - [播放 API、config 與限制](#5-統一-playback-api)
+
+## 0. 從 SDK 3.x 遷移到 4.0.0
+
+SDK 4.0.0 變更擷取 ABI。請使用同一個 4.0 套件中的 `include`、`lib` 與 `bin` 重新建置應用程式；
+不可把 3.x 的 header 或 DLL 與 4.0 檔案混用。
+
+### 0.1 每個結構都要設定 `struct_size`
+
+每個公開擷取結構的第一個欄位都是 `uint32_t struct_size`。不論輸入或輸出，每次呼叫前都要設為
+`sizeof(type)`。只清零的話 `struct_size` 為 0，呼叫會回傳 `GVFG_EINVAL`。
+
+```c
+/* 3.x 寫法：在 4.0 仍可編譯，但每次呼叫都會回傳 GVFG_EINVAL。 */
+gvfg_frame_t frame = {0};
+
+/* 4.0 寫法 */
+gvfg_frame_t frame = {sizeof(gvfg_frame_t)};
+```
+
+`{0}` 仍可編譯，編譯器不會提示。請在程式中逐一搜尋下列型別：
+
+| 結構 | 在下列呼叫前設定 `struct_size` |
+| --- | --- |
+| `gvfg_device_info_t` | `gvfg_enumerate_devices()`；陣列中每一個元素都要設定，不只 `[0]` |
+| `gvfg_frame_t` | `gvfg_read_channel_frame()`，以及作為 GPU 轉換函式的 source |
+| `gvfg_audio_format_t` | `gvfg_get_channel_audio_format()` |
+| `gvfg_audio_frame_t` | `gvfg_read_channel_audio_frame()` |
+| `gvfg_event_t` | `gvfg_poll_channel_event()`；迴圈中每次 poll 前都要重新設定 |
+| `gvfg_signal_status_t` | `gvfg_get_channel_signal_status()` |
+| `gvfg_video_mode_t` | `gvfg_get_channel_video_mode()` |
+| `gvfg_runtime_info_t` | `gvfg_get_channel_runtime_info()` |
+| `gvfg_sdi_info_t` | `gvfg_get_channel_sdi_info()` |
+| `gvfg_hdmi_info_t`、`gvfg_hdmi_audio_info_t` | `gvfg_get_channel_hdmi_info()`、`gvfg_get_channel_hdmi_audio_info()` |
+| `gvfg_chip_info_t` | `gvfg_get_chip_info()` |
+| `gvfg_gpu_output_buffer_t` | `gvfg_gpu_convert_to_buffer()` |
+
+傳給 `gvfg_release_channel_frame()` 或 `gvfg_release_channel_audio_frame()` 的 frame 就是 read
+回傳的那一個，請原封不動傳回。
+
+### 0.2 沒有設定 `struct_size` 的症狀
+
+- `gvfg_enumerate_devices()` 回傳 `GVFG_EINVAL`（-1），而不是裝置數量。
+- 其他函式回傳 `GVFG_EINVAL`，且不寫入輸出。`gvfg_read_channel_frame()` 被拒絕後，清零的
+  `frame.data` 仍是 `NULL`；沒檢查回傳值就使用它，會讀到空指標。
+- `gvfg_get_channel_last_sdk_error_detail()` 會指出參數名稱與收到的值，例如：
+
+  ```text
+  gvfg_read_channel_frame rejected: out_frame->struct_size is 0, expected at least 80;
+  set it to sizeof(gvfg_frame_t) before the call
+  ```
+
+  真正傳入 NULL 時則回報 `out_frame is null`。SDK 4.0.0 的 DLL 會把兩種情況都回報為
+  `out_frame is null or struct_size is invalid`。
+
+### 0.3 呼叫順序
+
+呼叫順序與 3.x 相同。每個回傳值都要檢查。
+
+1. `gvfg_enumerate_devices()`
+2. `gvfg_create()`
+3. 選用：`gvfg_set_channel_zero_copy_enabled()`，必須在 open 之前。
+4. `gvfg_open_channel()`
+5. 選用：`gvfg_set_channel_audio_enabled()`、`gvfg_set_channel_video_format()`，在 open 之後、
+   start 之前。
+6. `gvfg_start_channel()`
+7. `gvfg_read_channel_frame()` 與 `gvfg_release_channel_frame()`，每張 frame 各一次
+8. `gvfg_stop_channel()` 與 `gvfg_destroy()`
+
+程式啟動時，確認 header 與 `gvfg.dll` 的 major 版本相同：
+
+```c
+if (GVFG_API_VERSION_GET_MAJOR(gvfg_get_api_version()) != GVFG_API_VERSION_MAJOR) {
+    /* header 與 gvfg.dll 來自不同的 major 版本。 */
+}
+```
+
+### 0.4 其他 4.0.0 變更
+
+- `gvfg_poll_channel_event()` 改為寫入 `gvfg_event_t`，不再是 `gvfg_event_type_t`；事件種類請讀
+  `event.type`。
+- `gvfg_event_t` 新增 `timestamp_ns`、`last_frame_id` 與 `gvfg_video_mode_t` 快照。
+- `gvfg_frame_t` 新增 `frame_rate_num`、`frame_rate_den` 與 `scan`。
+- 新增 `gvfg_get_api_version()`、`gvfg_get_clock_ns()`、`gvfg_get_channel_video_mode()` 與
+  `gvfg_get_channel_event_wait_handle()`。
+- OSD 與 Playback API 不變，但 `gvfg_osd.dll` 與 `gvfg_playback.dll` 也要使用同一個 4.0 建置。
+
+### 0.5 4.0.1 變更
+
+SDK 4.0.1 維持 4.0.0 的 ABI。直接替換 DLL 即可，以 4.0.0 建置的應用程式不需要重新編譯。
+
+- 主程式先載入了較舊的 `msvcp140.dll` 時，DLL 也能正常運作。4.0.0 在主程式已載入 14.30 或更舊的
+  `msvcp140.dll` 時（部分 Python 或 Java 環境會這樣），會在 `gvfg_open_channel()` 讀取位址 0 而當掉。
+- 傳入的值不是有效的 handle 時，回傳 `GVFG_EINVAL`，不會當掉。例如已銷毀的 handle、第二次呼叫
+  `gvfg_destroy()`，或存放 handle 的變數位址。請見 [`gvfg_handle`](#119-gvfg_handle)。
+- 結構參數造成的 `GVFG_EINVAL` 會指出參數名稱，並說明是 NULL 還是 `struct_size` 太小。請見 [0.2](#02-沒有設定-struct_size-的症狀)。
 
 ## 1. GVFG API 結構與常數
 
@@ -36,7 +132,7 @@ SDK 4.0.0 變更擷取 ABI：每個公開擷取結構都以 `struct_size` 開頭
 | ----------------------- | ------------:| ----------------------------- |
 | `GVFG_MAX_DEVICES`      | 16           | 一次最多列舉的裝置數                    |
 | `GVFG_TIMEOUT_INFINITE` | `UINT32_MAX` | 無限等待；`timeout_ms == 0` 則完全不等待 |
-| `GVFG_API_VERSION_MAJOR`、`_MINOR`、`_PATCH` | 4、0、0 | 標頭的 API 版本 |
+| `GVFG_API_VERSION_MAJOR`、`_MINOR`、`_PATCH` | 4、0、1 | 標頭的 API 版本 |
 | `GVFG_API_VERSION`      | 巨集          | 標頭的 `GVFG_MAKE_API_VERSION(MAJOR, MINOR, PATCH)` |
 
 | 巨集 | 說明 |
@@ -276,6 +372,11 @@ typedef struct gvfg_handle_t *gvfg_handle;
 只能由 `gvfg_create()` 建立、由 `gvfg_destroy()` 銷毀；caller
 不可取得、配置或修改其內部內容。
 
+SDK 會記錄每個由 `gvfg_create()` 建立、尚未由 `gvfg_destroy()` 銷毀的 handle。函式收到其他值時，
+例如已銷毀的 handle，或存放 handle 的變數位址，會回傳 `GVFG_EINVAL`，不會讀取該位址。
+在 Python ctypes 中，請把參數宣告為 `ctypes.c_void_p`，並傳入 handle 本身。這項檢查不能取代
+生命週期規則：其他執行緒仍在使用 handle 時，不可將它銷毀。
+
 ### 1.20 `gvfg_hdmi_info_t`
 
 由 `gvfg_get_channel_hdmi_info()` 填入。
@@ -441,6 +542,7 @@ gvfg_status_t gvfg_destroy(/* [in] */ gvfg_handle handle);
 
 - `handle`：`gvfg_create()` 回傳的 handle；可為 NULL。
 - 回傳：`GVFG_OK`。若仍在 running，SDK 會先停止。返回後 handle 不得再使用。
+- `GVFG_EINVAL`：`handle` 不是有效的 handle，例如已經銷毀過。此時 SDK 不做任何事。
 
 ### 2.4 `gvfg_open_channel`
 
@@ -472,7 +574,7 @@ gvfg_status_t gvfg_get_channel_sdi_info(
 - `channel_index`：要查詢的 `GVFG_CHANNEL_0` 或 `GVFG_CHANNEL_1`。
 - `out_info`：接收 SDI 詳細資訊，不可為 NULL。
 - `GVFG_OK`：查詢成功。
-- `GVFG_EINVAL`：handle 或 output pointer 為 NULL，或 channel index 無效。
+- `GVFG_EINVAL`：handle 或 output pointer 為 NULL、`struct_size` 無效，或 channel index 無效。
 - `GVFG_ESTATE`：指定 channel 尚未 open。
 - 裝置查詢失敗時可能回傳 `GVFG_EIO`。
 
@@ -495,7 +597,7 @@ gvfg_status_t gvfg_get_chip_info(
 - 以 `gvfg_get_channel_signal_status()` 的 `video_interface` 選擇 SDI 或 HDMI 查詢。
 - HDMI 視訊與 HDMI 音訊查詢要求指定 channel 已 open；欄位見第 1.20、1.21 節。
 - 晶片版本屬於裝置，只需同一 handle 至少有一個 channel 已 open；欄位見第 1.22 節。
-- `GVFG_EINVAL`：handle 或輸出指標為 NULL，或 channel index 無效。
+- `GVFG_EINVAL`：handle 或輸出指標為 NULL、`struct_size` 無效，或 channel index 無效。
 - `GVFG_ESTATE`：查詢所需的 channel 尚未 open。
 - 裝置查詢失敗時可能回傳 `GVFG_EIO` 或其他 `GVFG_E*` 狀態。
 - 呼叫時輸出結構先被清零；只有回傳 `GVFG_OK` 時才可使用輸出資料。
@@ -577,7 +679,8 @@ gvfg_status_t gvfg_release_channel_audio_frame(/* [in] */ gvfg_handle handle,
 - `gvfg_read_channel_audio_frame()` 取得下一個 PCM frame 並交付借用的
   descriptor。使用完成後必須呼叫 `gvfg_release_channel_audio_frame()`。
 - 未 release 前再次 read 會回傳 `GVFG_ESTATE`。
-- `out_frame` 為 NULL 或 release token 被修改時回傳 `GVFG_EINVAL`。
+- `out_frame` 為 NULL、`struct_size` 無效，或 release token 被修改時回傳 `GVFG_EINVAL`。
+  每次呼叫前都要設定 `gvfg_audio_format_t` 與 `gvfg_audio_frame_t` 的 `struct_size`。
 - `timeout_ms` 遵循其他 read API：`0` 不等待，`GVFG_TIMEOUT_INFINITE` 無限等待，
   超時回傳 `GVFG_ETIMEOUT`。
 - Video 與 audio 應由不同 worker thread read；同一 channel 不可同時執行兩個
@@ -613,14 +716,18 @@ gvfg_status_t gvfg_read_channel_frame(/* [in] */ gvfg_handle handle,
 ```
 
 - `handle`：running session。
-- `out_frame`：接收 frame descriptor，不可為 NULL；呼叫前建議清零。
+- `out_frame`：接收 frame descriptor，不可為 NULL。每次呼叫前都要設定 `struct_size`：
+  `gvfg_frame_t frame = {sizeof(gvfg_frame_t)};`。只清零會回傳 `GVFG_EINVAL`。
 - `timeout_ms`：0 為 non-blocking；`GVFG_TIMEOUT_INFINITE` 為無限等待；其他值為毫秒。
 - `GVFG_OK`：成功取得 frame，caller 現在持有一個必須 release 的 token。
-- `GVFG_EINVAL`：handle 或 output pointer 為 NULL。
+- `GVFG_EINVAL`：handle 或 output pointer 為 NULL，或 `struct_size` 無效。
 - `GVFG_ESTATE`：未 running、已有 held frame、已有另一個 read，或 read 期間被 stop（包含 stop 後又重新 start；此時不會交出 stop 前的 frame）。
 - `GVFG_ETIMEOUT`：期限內沒有 frame。
 - `GVFG_EBUSY` 表示 capture resource 正在使用中；`GVFG_EIO` 表示 capture 或 I/O 失敗；
   `GVFG_ENOTSUP` 表示 SDK 不支援該格式。
+
+只有回傳 `GVFG_OK` 時才可使用 `out_frame`。其他狀態下不要讀取 `out_frame->data`，
+也沒有 frame 需要 release。
 
 Copy mode 與 zero-copy mode 都會回傳借用的 frame buffer。兩者的 pointer 都只保證
 有效到對應的 `gvfg_release_channel_frame()`。
@@ -638,7 +745,7 @@ gvfg_status_t gvfg_release_channel_frame(/* [in] */ gvfg_handle handle,
 - `GVFG_OK`：成功歸還 frame。
 - 即使輸入訊號在持有 frame 期間中斷，application 仍應對原本成功取得的 frame
   呼叫一次 release。
-- `GVFG_EINVAL`：NULL 或 token 內容與 held frame 不符。
+- `GVFG_EINVAL`：NULL、`struct_size` 無效，或 token 內容與 held frame 不符。
 - `GVFG_ESTATE`：channel 未開啟，或目前沒有可 release 的 held frame。
 
 ### 2.13 `gvfg_gpu_convert_to_buffer`
@@ -775,7 +882,7 @@ gvfg_status_t gvfg_get_channel_signal_status(
 - `handle`：已 open 的 session。
 - `out_status`：接收 signal status，不可為 NULL。
 - `GVFG_OK`：查詢成功；沒有訊號時仍成功，但 `connected == 0`。
-- `GVFG_EINVAL`：handle 或 output pointer 為 NULL。
+- `GVFG_EINVAL`：handle 或 output pointer 為 NULL，或 `struct_size` 無效。
 - `GVFG_ESTATE`：尚未 open 裝置。
 - Capture I/O 失敗時可能回傳 `GVFG_EIO`。
 
@@ -816,7 +923,7 @@ gvfg_status_t gvfg_get_channel_runtime_info(
 - `handle`：已 open 或 running 的 session。
 - `out_info`：接收 runtime statistics，不可為 NULL。
 - `GVFG_OK`：查詢成功。
-- `GVFG_EINVAL`：handle 或 output pointer 為 NULL。
+- `GVFG_EINVAL`：handle 或 output pointer 為 NULL，或 `struct_size` 無效。
 - `GVFG_ESTATE`：指定 channel 尚未 open。
 
 ### 2.22 `gvfg_get_version`／`gvfg_get_gigabyte_lib_version`
@@ -826,7 +933,7 @@ const char *gvfg_get_version(void);
 const char *gvfg_get_gigabyte_lib_version(void);
 ```
 
-- 回傳目前實際載入的 GVFG runtime DLL 版本，例如 `"4.0.0"`。
+- 回傳目前實際載入的 GVFG runtime DLL 版本，例如 `"4.0.1"`。
 - 回傳值是靜態 null-terminated 字串，caller 不可 free。
 - 可用於 log、問題回報，以及確認 header、DLL 是否來自同一版本。
 - `gvfg_get_gigabyte_lib_version()` 回傳編譯進目前 runtime 的 GigabyteLib 版本常數，
@@ -884,7 +991,10 @@ gvfg_status_t gvfg_get_channel_last_sdk_error_detail(/* [in] */ gvfg_handle hand
   以及正常 stop 喚醒 waiter 都不會覆寫此內容。
 - 每次呼叫 `gvfg_start_channel()` 時會清除先前保存的錯誤說明。
 - 同一 channel 若被多執行緒同時操作，內容可能被後續錯誤覆蓋；應在失敗後立即取得。
+- 結構參數造成的 `GVFG_EINVAL` 會指出參數名稱，並說明是 NULL 還是 `struct_size` 太小，例如
+  `out_frame->struct_size is 0, expected at least 80; set it to sizeof(gvfg_frame_t) before the call`。
 - `GVFG_EINVAL`：handle/message 為 NULL、channel index 無效，或 buffer size 為 0。
+- `handle` 不是有效的 handle 時，回傳 `GVFG_EINVAL`；buffer 有效的話，會在其中寫入 handle 被拒絕的原因。
 
 ## 3. OSD API
 

@@ -2,7 +2,7 @@
 
 [English](GVFG_CUSTOMER_API.md) | 繁體中文
 
-本文件說明 SDK 4.0.0 的公開擷取介面 `gvfg_capture.h`，以及選用的 OSD 介面 `gvfg_osd.h`。
+本文件說明 SDK 4.0.1 的公開擷取介面 `gvfg_capture.h`，以及選用的 OSD 介面 `gvfg_osd.h`。
 影像／音訊／同步播放另使用 `gvfg_playback.h`，完整流程見
 [統一影音播放使用手冊](GVFG_PLAYBACK_API.zh-TW.md)。Capture、OSD 與 Playback 是不同的 DLL；
 Capture 與 Playback 使用不同 handle。
@@ -42,6 +42,10 @@ bin/gvfg_playback.dll
 
 MinGW 使用對應的 `libgvfg.dll.a`、`libgvfg_osd.dll.a`、`libgvfg_playback.dll.a`。
 目前支援 Windows x64。API 使用 C ABI，可由 C 或 C++ 呼叫。
+
+DLL 使用 Microsoft Visual C++ runtime（`msvcp140.dll`、`vcruntime140.dll`）。請在目標電腦安裝最新的
+x64 Visual C++ Redistributable。主程式先載入了較舊的 `msvcp140.dll` 時，DLL 一樣可以運作，
+Python、Java 程式常有這種情況。
 
 ## 2. 最小擷取流程
 
@@ -181,7 +185,7 @@ Windows `FAILED()`／`SUCCEEDED()`。
 可用 `gvfg_strerror()` 取得靜態英文說明字串；呼叫端不可釋放該字串。
 
 可用 `gvfg_get_version()` 查詢目前實際載入的 `gvfg.dll` 版本。回傳值為
-靜態字串，例如 `"4.0.0"`，呼叫端不可釋放。`gvfg_get_api_version()` 以數值回傳相同版本，
+靜態字串，例如 `"4.0.1"`，呼叫端不可釋放。`gvfg_get_api_version()` 以數值回傳相同版本，
 供相容性檢查使用。
 需要記錄最近一次失敗的詳細原因時，可在 API 失敗後立即呼叫
 `gvfg_get_channel_last_sdk_error_detail()`。此 API 回傳可供問題回報使用的公開診斷文字。

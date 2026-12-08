@@ -1,6 +1,6 @@
 # GVFG SDK 與 Demo 建置說明
 
-SDK version 由 `GVFG_SDK/CMakeLists.txt` 決定，目前為 4.0.0。
+SDK version 由 `GVFG_SDK/CMakeLists.txt` 決定，目前為 4.0.1。
 
 修改共用類別的成員配置或公開 API 後，先完整重建 SDK，再清理並重建使用它的 APP。
 連結成功不代表 object 使用相同的類別大小；標頭相依追蹤失效時，舊 object 可能造成
@@ -56,6 +56,10 @@ SDK build 不需要 Qt，也不產生 Demo EXE。
 `GVFG_MINGW_DLLTOOL` 是 FILEPATH，可指向 dlltool 以產生客戶端 GNU 匯入庫。
 這不表示 MSVC vendor 靜態庫可直接由 MinGW 建置 SDK。
 SDK 會一併建置 `gvfg_osd.dll`。使用 OSD 的應用程式（例如 Qt Viewer）需包含 `gvfg_osd.h`、連結 OSD import library，並部署 OSD DLL。
+
+頂層 CMake 為 MSVC 定義 `_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR`，請勿移除。VS 2022 17.10 起，`std::mutex`
+的建構子不再呼叫 runtime 初始化。SDK DLL 被載入到已經帶有舊版 `msvcp140.dll` 的程式（例如 Python）時，
+第一次上鎖就會讀取位址 0 而當掉。實測 msvcp140 14.30 與 14.29 會當，14.38 與 14.44 正常。
 
 
 ## 4. Sample 的三種 SDK 來源

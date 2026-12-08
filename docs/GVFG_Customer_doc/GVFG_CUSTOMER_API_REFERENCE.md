@@ -2,20 +2,125 @@
 
 English | [繁體中文](GVFG_CUSTOMER_API_REFERENCE.zh-TW.md)
 
-SDK 4.0.0. Capture, OSD, and Playback are three DLLs. Capture and Playback have their own APIs and
+SDK 4.0.1. Capture, OSD, and Playback are three DLLs. Capture and Playback have their own APIs and
 status codes; OSD uses the Capture `gvfg_status_t`.
 
 SDK 4.0.0 changes the capture ABI: every public capture struct starts with `struct_size`,
 `gvfg_poll_channel_event()` returns a `gvfg_event_t`, and the input video mode, clock, and API
 version queries are new. Recompile with this version's headers, import libraries, and DLLs; do not
-mix in binaries from 3.x. For the migration steps, see
-[Guide: Migrating to SDK 4.0.0](../GVFG_CUSTOMER_API.md#migrating-to-sdk-400).
+mix in binaries from 3.x. If you are upgrading from 3.x, read
+[section 0](#0-migrating-from-sdk-3x-to-400) first.
 
+- [Migrating from SDK 3.x](#0-migrating-from-sdk-3x-to-400)
 - [Capture types and constants](#1-gvfg-api-types-and-constants)
 - [Capture functions](#2-gvfg-api-functions)
 - [OSD API](#3-osd-api)
 - [Playback image types](#4-image-types-used-by-playback)
 - [Playback API, config, and limits](#5-unified-playback-api)
+
+## 0. Migrating from SDK 3.x to 4.0.0
+
+SDK 4.0.0 changes the capture ABI. Rebuild the application with the `include`, `lib`, and `bin` files
+from the same 4.0 package; do not mix a 3.x header or DLL with 4.0 files.
+
+### 0.1 Set `struct_size` in every structure
+
+Every public capture structure now starts with `uint32_t struct_size`. Set it to `sizeof(type)`
+before each call, for input and output alike. Zero-initializing alone leaves it at 0, and the call
+fails with `GVFG_EINVAL`.
+
+```c
+/* 3.x: compiles against 4.0, but every call fails with GVFG_EINVAL. */
+gvfg_frame_t frame = {0};
+
+/* 4.0 */
+gvfg_frame_t frame = {sizeof(gvfg_frame_t)};
+```
+
+`{0}` still compiles, so the compiler does not point these out. Search the application for each type
+below:
+
+| Structure | Set `struct_size` before |
+| --- | --- |
+| `gvfg_device_info_t` | `gvfg_enumerate_devices()`; set it in every array entry, not only `[0]` |
+| `gvfg_frame_t` | `gvfg_read_channel_frame()`, and as the source of the GPU conversion functions |
+| `gvfg_audio_format_t` | `gvfg_get_channel_audio_format()` |
+| `gvfg_audio_frame_t` | `gvfg_read_channel_audio_frame()` |
+| `gvfg_event_t` | `gvfg_poll_channel_event()`; set it again before each poll in a loop |
+| `gvfg_signal_status_t` | `gvfg_get_channel_signal_status()` |
+| `gvfg_video_mode_t` | `gvfg_get_channel_video_mode()` |
+| `gvfg_runtime_info_t` | `gvfg_get_channel_runtime_info()` |
+| `gvfg_sdi_info_t` | `gvfg_get_channel_sdi_info()` |
+| `gvfg_hdmi_info_t`, `gvfg_hdmi_audio_info_t` | `gvfg_get_channel_hdmi_info()`, `gvfg_get_channel_hdmi_audio_info()` |
+| `gvfg_chip_info_t` | `gvfg_get_chip_info()` |
+| `gvfg_gpu_output_buffer_t` | `gvfg_gpu_convert_to_buffer()` |
+
+A frame passed to `gvfg_release_channel_frame()` or `gvfg_release_channel_audio_frame()` is the one
+the read returned; pass it back unchanged.
+
+### 0.2 Symptoms of a missing `struct_size`
+
+- `gvfg_enumerate_devices()` returns `GVFG_EINVAL` (-1) instead of a device count.
+- Other functions return `GVFG_EINVAL` and write nothing to the output. After a rejected
+  `gvfg_read_channel_frame()`, a zero-initialized `frame.data` is still `NULL`; using it without
+  checking the return value reads a NULL pointer.
+- `gvfg_get_channel_last_sdk_error_detail()` names the parameter and the value it received, for
+  example:
+
+  ```text
+  gvfg_read_channel_frame rejected: out_frame->struct_size is 0, expected at least 80;
+  set it to sizeof(gvfg_frame_t) before the call
+  ```
+
+  A truly NULL pointer reports `out_frame is null` instead. SDK 4.0.0 DLLs report both cases as
+  `out_frame is null or struct_size is invalid`.
+
+### 0.3 Call order
+
+The call order is the same as in 3.x. Check every return value.
+
+1. `gvfg_enumerate_devices()`
+2. `gvfg_create()`
+3. Optional: `gvfg_set_channel_zero_copy_enabled()`; it must come before open.
+4. `gvfg_open_channel()`
+5. Optional: `gvfg_set_channel_audio_enabled()`, `gvfg_set_channel_video_format()`; after open and
+   before start.
+6. `gvfg_start_channel()`
+7. `gvfg_read_channel_frame()` and `gvfg_release_channel_frame()`, once per frame
+8. `gvfg_stop_channel()` and `gvfg_destroy()`
+
+At startup, confirm that the header and `gvfg.dll` have the same major version:
+
+```c
+if (GVFG_API_VERSION_GET_MAJOR(gvfg_get_api_version()) != GVFG_API_VERSION_MAJOR) {
+    /* The header and gvfg.dll come from different major versions. */
+}
+```
+
+### 0.4 Other 4.0.0 changes
+
+- `gvfg_poll_channel_event()` now writes a `gvfg_event_t` instead of a `gvfg_event_type_t`. Read the
+  kind from `event.type`.
+- `gvfg_event_t` adds `timestamp_ns`, `last_frame_id`, and a `gvfg_video_mode_t` snapshot.
+- `gvfg_frame_t` adds `frame_rate_num`, `frame_rate_den`, and `scan`.
+- Added `gvfg_get_api_version()`, `gvfg_get_clock_ns()`, `gvfg_get_channel_video_mode()`, and
+  `gvfg_get_channel_event_wait_handle()`.
+- OSD and Playback APIs are unchanged, but deploy `gvfg_osd.dll` and `gvfg_playback.dll` from the
+  same 4.0 build.
+
+### 0.5 Changes in 4.0.1
+
+SDK 4.0.1 keeps the 4.0.0 ABI. Replace the DLLs; applications built against 4.0.0 do not need to be
+rebuilt.
+
+- The DLLs work when the host program has already loaded an older `msvcp140.dll`. With 4.0.0, a
+  program that loaded `msvcp140.dll` 14.30 or older, such as some Python or Java setups, crashed in
+  `gvfg_open_channel()` with an access violation at address 0.
+- A value that is not a live handle returns `GVFG_EINVAL` instead of crashing. Examples are a
+  destroyed handle, a second `gvfg_destroy()`, and the address of the variable that holds the
+  handle. See [`gvfg_handle`](#119-gvfg_handle).
+- A `GVFG_EINVAL` caused by a structure argument names the parameter and says whether it was NULL or
+  had a `struct_size` that was too small. See [0.2](#02-symptoms-of-a-missing-struct_size).
 
 ## 1. GVFG API types and constants
 
@@ -39,7 +144,7 @@ Every struct in this section starts with `uint32_t struct_size`. The field table
 | ----------------------- | ------------:| -------------------------------------------------------- |
 | `GVFG_MAX_DEVICES`      | 16           | Maximum number of devices enumerated at once             |
 | `GVFG_TIMEOUT_INFINITE` | `UINT32_MAX` | Wait indefinitely; `timeout_ms == 0` never waits         |
-| `GVFG_API_VERSION_MAJOR`, `_MINOR`, `_PATCH` | 4, 0, 0 | API version of the header |
+| `GVFG_API_VERSION_MAJOR`, `_MINOR`, `_PATCH` | 4, 0, 1 | API version of the header |
 | `GVFG_API_VERSION`      | macro        | `GVFG_MAKE_API_VERSION(MAJOR, MINOR, PATCH)` of the header |
 
 | Macro | Meaning |
@@ -283,6 +388,12 @@ typedef struct gvfg_handle_t *gvfg_handle;
 Created only by `gvfg_create()` and destroyed only by `gvfg_destroy()`; the caller must not access,
 allocate, or modify its contents.
 
+The SDK records every handle that `gvfg_create()` returned and `gvfg_destroy()` has not destroyed.
+A function that receives any other value, such as a destroyed handle or the address of the variable
+that holds the handle, returns `GVFG_EINVAL` without reading that address. In Python ctypes, declare
+the parameter as `ctypes.c_void_p` and pass the handle itself. This check does not replace the
+lifetime rules: do not destroy a handle while another thread still uses it.
+
 ### 1.20 `gvfg_hdmi_info_t`
 
 Filled by `gvfg_get_channel_hdmi_info()`.
@@ -455,6 +566,8 @@ gvfg_status_t gvfg_destroy(/* [in] */ gvfg_handle handle);
 - `handle`: handle returned by `gvfg_create()`; may be NULL.
 - Returns `GVFG_OK`. If capture is still running, the SDK stops it first. Do not use the handle after
   this call.
+- `GVFG_EINVAL`: `handle` is not a live handle, for example because it was already destroyed. The
+  SDK does nothing in that case.
 
 ### 2.4 `gvfg_open_channel`
 
@@ -485,7 +598,8 @@ gvfg_status_t gvfg_get_channel_sdi_info(
 - `channel_index`: `GVFG_CHANNEL_0` or `GVFG_CHANNEL_1` to query.
 - `out_info`: receives detailed SDI information; must not be NULL.
 - `GVFG_OK`: query succeeded.
-- `GVFG_EINVAL`: handle or output pointer is NULL, or the channel index is invalid.
+- `GVFG_EINVAL`: handle or output pointer is NULL, `struct_size` is invalid, or the channel index is
+  invalid.
 - `GVFG_ESTATE`: the channel is not open.
 - May return `GVFG_EIO` if the device query fails.
 
@@ -510,7 +624,8 @@ gvfg_status_t gvfg_get_chip_info(
   for the fields.
 - The chip version belongs to the device; at least one channel on the handle must be open. See
   section 1.22 for the fields.
-- `GVFG_EINVAL`: handle or output pointer is NULL, or the channel index is invalid.
+- `GVFG_EINVAL`: handle or output pointer is NULL, `struct_size` is invalid, or the channel index is
+  invalid.
 - `GVFG_ESTATE`: the channel required for the query is not open.
 - May return `GVFG_EIO` or another `GVFG_E*` status if the device query fails.
 - The output struct is cleared on entry; use the output only when the call returns `GVFG_OK`.
@@ -594,7 +709,8 @@ gvfg_status_t gvfg_release_channel_audio_frame(/* [in] */ gvfg_handle handle,
 - `gvfg_read_channel_audio_frame()` gets the next PCM frame and hands over a borrowed descriptor. Call
   `gvfg_release_channel_audio_frame()` when you are done with it.
 - Reading again before release returns `GVFG_ESTATE`.
-- A NULL `out_frame` or a modified release token returns `GVFG_EINVAL`.
+- A NULL `out_frame`, an invalid `struct_size`, or a modified release token returns `GVFG_EINVAL`.
+  Set `struct_size` in `gvfg_audio_format_t` and `gvfg_audio_frame_t` before each call.
 - `timeout_ms` follows the other read APIs: `0` does not wait, `GVFG_TIMEOUT_INFINITE` waits
   indefinitely, and a timeout returns `GVFG_ETIMEOUT`.
 - Read video and audio on separate worker threads; do not run two audio reads on the same channel
@@ -633,17 +749,21 @@ gvfg_status_t gvfg_read_channel_frame(/* [in] */ gvfg_handle handle,
 ```
 
 - `handle`: a running session.
-- `out_frame`: receives the frame descriptor; must not be NULL. Clear it before the call.
+- `out_frame`: receives the frame descriptor; must not be NULL. Set `struct_size` before every call:
+  `gvfg_frame_t frame = {sizeof(gvfg_frame_t)};`. Zero-initializing alone fails with `GVFG_EINVAL`.
 - `timeout_ms`: 0 is non-blocking; `GVFG_TIMEOUT_INFINITE` waits indefinitely; other values are in
   milliseconds.
 - `GVFG_OK`: a frame was received, and the caller now holds a token that must be released.
-- `GVFG_EINVAL`: handle or output pointer is NULL.
+- `GVFG_EINVAL`: handle or output pointer is NULL, or `struct_size` is invalid.
 - `GVFG_ESTATE`: not running, a frame is already held, another read is in progress, or the channel
   was stopped during the read (including a stop followed by a new start; a frame from before the
   stop is never delivered).
 - `GVFG_ETIMEOUT`: no frame within the time limit.
 - `GVFG_EBUSY` means the capture resource is in use; `GVFG_EIO` means a capture or I/O failure;
   `GVFG_ENOTSUP` means the SDK does not support the format.
+
+Use `out_frame` only when the call returns `GVFG_OK`. On any other status do not read
+`out_frame->data`, and there is nothing to release.
 
 Both copy mode and zero-copy mode return a borrowed frame buffer. In both cases the pointer is only
 guaranteed valid until the matching `gvfg_release_channel_frame()`.
@@ -661,7 +781,7 @@ gvfg_status_t gvfg_release_channel_frame(/* [in] */ gvfg_handle handle,
 - `GVFG_OK`: the frame was returned.
 - Even if the input signal drops while the frame is held, the application should still release each
   frame it read successfully once.
-- `GVFG_EINVAL`: NULL, or the token does not match the held frame.
+- `GVFG_EINVAL`: NULL, invalid `struct_size`, or the token does not match the held frame.
 - `GVFG_ESTATE`: the channel is not open, or no frame is currently held.
 
 ### 2.13 `gvfg_gpu_convert_to_buffer`
@@ -800,7 +920,7 @@ gvfg_status_t gvfg_get_channel_signal_status(
 - `handle`: an opened session.
 - `out_status`: receives the signal status; must not be NULL.
 - `GVFG_OK`: query succeeded; with no signal it still succeeds, with `connected == 0`.
-- `GVFG_EINVAL`: handle or output pointer is NULL.
+- `GVFG_EINVAL`: handle or output pointer is NULL, or `struct_size` is invalid.
 - `GVFG_ESTATE`: no device is open.
 - May return `GVFG_EIO` on capture I/O failure.
 
@@ -842,7 +962,7 @@ gvfg_status_t gvfg_get_channel_runtime_info(
 - `handle`: an opened or running session.
 - `out_info`: receives runtime statistics; must not be NULL.
 - `GVFG_OK`: query succeeded.
-- `GVFG_EINVAL`: handle or output pointer is NULL.
+- `GVFG_EINVAL`: handle or output pointer is NULL, or `struct_size` is invalid.
 - `GVFG_ESTATE`: the channel is not open.
 
 ### 2.22 `gvfg_get_version` / `gvfg_get_gigabyte_lib_version`
@@ -853,7 +973,7 @@ const char *gvfg_get_gigabyte_lib_version(void);
 ```
 
 - `gvfg_get_version()` returns the version of the GVFG runtime DLL actually loaded, for example
-  `"4.0.0"`.
+  `"4.0.1"`.
 - The return value is a static null-terminated string; the caller must not free it.
 - Use it for logs, problem reports, and to confirm that the header and DLL come from the same
   version.
@@ -916,7 +1036,12 @@ error information the application can act on.
 - Every call to `gvfg_start_channel()` clears the previously saved detail.
 - If several threads operate on the same channel, a later error may overwrite the detail; query it
   right after the failure.
+- A `GVFG_EINVAL` caused by a structure argument names the parameter and says whether it was NULL or
+  had a `struct_size` that was too small, for example
+  `out_frame->struct_size is 0, expected at least 80; set it to sizeof(gvfg_frame_t) before the call`.
 - `GVFG_EINVAL`: handle/message is NULL, the channel index is invalid, or the buffer size is 0.
+- When `handle` is not a live handle, the function returns `GVFG_EINVAL` and, if the buffer is valid,
+  writes why the handle was rejected into it.
 
 ## 3. OSD API
 

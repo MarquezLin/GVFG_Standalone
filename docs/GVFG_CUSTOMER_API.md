@@ -2,7 +2,7 @@
 
 English | [繁體中文](GVFG_CUSTOMER_API.zh-TW.md)
 
-This guide covers the public capture interface `gvfg_capture.h` in SDK 4.0.0, and the optional
+This guide covers the public capture interface `gvfg_capture.h` in SDK 4.0.1, and the optional
 OSD interface `gvfg_osd.h`. Video, audio, and synchronized playback use `gvfg_playback.h`; see the
 [Unified Playback Guide](GVFG_PLAYBACK_API.md) for the full flow. Capture, OSD, and Playback are
 separate DLLs, and Capture and Playback use separate handles.
@@ -42,6 +42,10 @@ bin/gvfg_playback.dll
 
 MinGW uses the matching `libgvfg.dll.a`, `libgvfg_osd.dll.a`, and `libgvfg_playback.dll.a`.
 Windows x64 is currently supported. The API uses a C ABI and can be called from C or C++.
+
+The DLLs use the Microsoft Visual C++ runtime (`msvcp140.dll`, `vcruntime140.dll`). Install the latest
+x64 Visual C++ Redistributable on the target PC. The DLLs also work when the host program has already
+loaded an older `msvcp140.dll`, as Python and Java programs often do.
 
 ## 2. Minimal capture flow
 
@@ -189,7 +193,7 @@ Windows `FAILED()`/`SUCCEEDED()` macros.
 `gvfg_strerror()` returns a static English description; the caller must not free it.
 
 `gvfg_get_version()` returns the version of the `gvfg.dll` actually loaded, as a static string such
-as `"4.0.0"`; the caller must not free it. `gvfg_get_api_version()` returns the same version as a
+as `"4.0.1"`; the caller must not free it. `gvfg_get_api_version()` returns the same version as a
 number for compatibility checks. To record the detailed reason for the most recent
 failure, call `gvfg_get_channel_last_sdk_error_detail()` immediately after the failing call. It
 returns public diagnostic text suitable for problem reports.

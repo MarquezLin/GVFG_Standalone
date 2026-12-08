@@ -1,6 +1,6 @@
 # Playback 維護與同步實作
 
-SDK 4.0.0；客戶整合從 [公開播放手冊](../../../docs/GVFG_PLAYBACK_API.zh-TW.md) 開始，
+SDK 4.0.1；客戶整合從 [公開播放手冊](../../../docs/GVFG_PLAYBACK_API.zh-TW.md) 開始，
 逐參數契約見 [API Reference](../../../docs/GVFG_Customer_doc/GVFG_CUSTOMER_API_REFERENCE.zh-TW.md)。
 本文件供 SDK 維護者，說明目前實作，不作為 Customer Demo 的除錯畫面需求。
 

@@ -136,6 +136,20 @@ static int phase_abc(Rig &r)
         CHECK(a <= q && q <= b, "clock vs QPC formula");
         CHECK(b <= s && s - b < 10000000ull, "clock vs steady_clock");
     }
+    {
+        // A value that is not a live handle returns GVFG_EINVAL instead of crashing.
+        gvfg_handle h = nullptr;
+        CHECK(gvfg_create(&h) == GVFG_OK && h, "create");
+        const gvfg_handle variableAddress = reinterpret_cast<gvfg_handle>(&h);
+        CHECK(gvfg_open_channel(variableAddress, 0, 0) == GVFG_EINVAL, "open with the address of the handle variable");
+        char detail[256] = {};
+        CHECK(gvfg_get_channel_last_sdk_error_detail(variableAddress, 0, detail, sizeof detail) == GVFG_EINVAL && detail[0],
+              "error detail for a non-handle");
+        CHECK(gvfg_destroy(h) == GVFG_OK, "destroy");
+        CHECK(gvfg_destroy(h) == GVFG_EINVAL, "second destroy");
+        CHECK(gvfg_open_channel(h, 0, 0) == GVFG_EINVAL, "open after destroy");
+        CHECK(gvfg_destroy(nullptr) == GVFG_OK, "destroy NULL");
+    }
     const int count = gvfg_enumerate_devices(nullptr, 0);
     std::printf("  devices=%d\n", count);
     if (count <= 0) { std::printf("  no device\n"); return 2; }

@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 project(gvfg_sdk LANGUAGES CXX)
 
 # Version policy: breaking public API changes bump MAJOR; features bump MINOR; fixes bump PATCH.
-set(GVFG_SDK_VERSION "4.0.0")
+set(GVFG_SDK_VERSION "4.0.1")
 
 option(GVFG_ENABLE_INTERNAL_DIAGNOSTICS "Enable SDK diagnostics in non-Debug builds" OFF)
 
@@ -45,6 +45,14 @@ endif()
 
 if (NOT WIN32)
   message(FATAL_ERROR "GVFG SDK currently supports Windows only.")
+endif()
+
+if (MSVC)
+  # The SDK DLLs load into other programs, such as Python or Java, that may already
+  # hold an older msvcp140.dll. Since VS 2022 17.10 the std::mutex constructor skips
+  # runtime initialization, and with msvcp140.dll 14.30 or 14.29 the first lock then
+  # reads address 0. This definition restores the initializing constructor.
+  add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
 endif()
 
 add_subdirectory(sdk/gvfg)

@@ -25,6 +25,7 @@
 #include <mutex>
 #include <string>
 #include <type_traits>
+#include <unordered_set>
 #include <vector>
 
 #ifndef GVFG_VERSION_STRING
@@ -1087,6 +1088,35 @@ struct gvfg_handle_t
         GVFG_PIXFMT_UNKNOWN, GVFG_PIXFMT_UNKNOWN};
 };
 
+namespace
+{
+    // Handles returned by gvfg_create() and not yet destroyed. Entry points check
+    // membership before they dereference a handle, so a value that is not a live
+    // handle returns GVFG_EINVAL instead of crashing. Typical cases are a destroyed
+    // handle and the address of the variable that holds the handle, which a ctypes
+    // binding passes when it declares the parameter as POINTER(gvfg_handle).
+    struct LiveHandles
+    {
+        std::mutex mutex;
+        std::unordered_set<const gvfg_handle_t *> handles;
+    };
+
+    LiveHandles &live_handles()
+    {
+        static LiveHandles live;
+        return live;
+    }
+
+    bool is_live_handle(const gvfg_handle_t *handle)
+    {
+        if (!handle)
+            return false;
+        LiveHandles &live = live_handles();
+        std::lock_guard<std::mutex> lock(live.mutex);
+        return live.handles.count(handle) != 0;
+    }
+}
+
 extern "C"
 {
 #ifdef GVFG_CAPTURE_TEST_RUNTIME
@@ -1111,7 +1141,7 @@ extern "C"
 
     gvfg_status_t gvfg_test_open_channel(gvfg_handle handle, const wchar_t *interface_path, int channel)
     {
-        if (!handle || !interface_path || !*interface_path)
+        if (!is_live_handle(handle) || !interface_path || !*interface_path)
             return GVFG_EINVAL;
         const std::wstring path(interface_path);
         return handle->openChannel(0, channel, &path);
@@ -1164,19 +1194,34 @@ extern "C"
             return GVFG_EINVAL;
 
         auto h = std::make_unique<gvfg_handle_t>();
+        {
+            LiveHandles &live = live_handles();
+            std::lock_guard<std::mutex> lock(live.mutex);
+            live.handles.insert(h.get());
+        }
         *out_handle = h.release();
         return GVFG_OK;
     }
 
     gvfg_status_t gvfg_destroy(gvfg_handle handle)
     {
+        if (!handle)
+            return GVFG_OK;
+        {
+            // Removing first makes a second destroy of the same handle return
+            // GVFG_EINVAL instead of freeing it twice.
+            LiveHandles &live = live_handles();
+            std::lock_guard<std::mutex> lock(live.mutex);
+            if (live.handles.erase(handle) == 0)
+                return GVFG_EINVAL;
+        }
         delete handle;
         return GVFG_OK;
     }
 
     gvfg_status_t gvfg_open_channel(gvfg_handle handle, int device_index, int channel_index)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         return handle->openChannel(device_index, channel_index);
     }
@@ -1185,7 +1230,7 @@ extern "C"
                                                       int channel_index,
                                                       int enabled)
     {
-        if (!handle ||
+        if (!is_live_handle(handle) ||
             (channel_index != GVFG_CHANNEL_0 && channel_index != GVFG_CHANNEL_1))
             return GVFG_EINVAL;
         if (enabled != 0 && enabled != 1)
@@ -1201,7 +1246,7 @@ extern "C"
                                                       int channel_index,
                                                       int *out_enabled)
     {
-        if (!handle || !out_enabled ||
+        if (!is_live_handle(handle) || !out_enabled ||
             (channel_index != GVFG_CHANNEL_0 && channel_index != GVFG_CHANNEL_1))
             return GVFG_EINVAL;
         *out_enabled = handle->zeroCopyRequested[static_cast<size_t>(channel_index)] ? 1 : 0;
@@ -1210,7 +1255,7 @@ extern "C"
 
     gvfg_status_t gvfg_start_channel(gvfg_handle handle, int channel_index)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         return channel ? channel->start()
@@ -1223,7 +1268,7 @@ extern "C"
                                                  int channel_index,
                                                  gvfg_pixel_format_t format)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         return handle->setChannelVideoFormat(channel_index, format);
     }
@@ -1233,7 +1278,7 @@ extern "C"
         bool create, gvfg_frame_processor_control control, const void *argument,
         const char *error)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         if (!control)
             return handle->rejectChannel(channel_index, GVFG_EINVAL, error);
@@ -1246,7 +1291,7 @@ extern "C"
                                                   int channel_index,
                                                   int enabled)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         return channel ? channel->setAudioEnabled(enabled != 0)
@@ -1258,12 +1303,12 @@ extern "C"
                                                  int channel_index,
                                                  gvfg_audio_format_t *out_format)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         if (!has_valid_struct_size(out_format))
             return handle->rejectChannel(channel_index,
                                          GVFG_EINVAL,
-                                         "gvfg_get_channel_audio_format rejected: out_format is null or struct_size is invalid");
+                                         struct_size_rejection("gvfg_get_channel_audio_format", "out_format", "gvfg_audio_format_t", out_format).c_str());
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         if (!channel)
             return handle->rejectChannel(channel_index,
@@ -1280,12 +1325,12 @@ extern "C"
                                            gvfg_frame_t *out_frame,
                                            uint32_t timeout_ms)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         if (!has_valid_struct_size(out_frame))
             return handle->rejectChannel(channel_index,
                                          GVFG_EINVAL,
-                                         "gvfg_read_channel_frame rejected: out_frame is null or struct_size is invalid");
+                                         struct_size_rejection("gvfg_read_channel_frame", "out_frame", "gvfg_frame_t", out_frame).c_str());
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         if (!channel)
             return handle->rejectChannel(channel_index,
@@ -1305,7 +1350,7 @@ extern "C"
     {
         if (out_timing)
             *out_timing = {};
-        if (!handle || !has_valid_struct_size(out_frame) || !out_timing)
+        if (!is_live_handle(handle) || !has_valid_struct_size(out_frame) || !out_timing)
             return GVFG_EINVAL;
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         if (!channel)
@@ -1325,7 +1370,7 @@ extern "C"
     {
         if (out_timing)
             *out_timing = {};
-        if (!handle || !has_valid_struct_size(out_frame) || !out_timing)
+        if (!is_live_handle(handle) || !has_valid_struct_size(out_frame) || !out_timing)
             return GVFG_EINVAL;
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         if (!channel)
@@ -1342,12 +1387,12 @@ extern "C"
                                               int channel_index,
                                               const gvfg_frame_t *frame)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         if (!has_valid_struct_size(frame))
             return handle->rejectChannel(channel_index,
                                          GVFG_EINVAL,
-                                         "gvfg_release_channel_frame rejected: frame is null or struct_size is invalid");
+                                         struct_size_rejection("gvfg_release_channel_frame", "frame", "gvfg_frame_t", frame).c_str());
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         return channel ? channel->releaseFrame(*frame)
                        : handle->rejectChannel(channel_index,
@@ -1360,12 +1405,12 @@ extern "C"
                                                  gvfg_audio_frame_t *out_frame,
                                                  uint32_t timeout_ms)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         if (!has_valid_struct_size(out_frame))
             return handle->rejectChannel(channel_index,
                                          GVFG_EINVAL,
-                                         "gvfg_read_channel_audio_frame rejected: out_frame is null or struct_size is invalid");
+                                         struct_size_rejection("gvfg_read_channel_audio_frame", "out_frame", "gvfg_audio_frame_t", out_frame).c_str());
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         if (!channel)
             return handle->rejectChannel(channel_index,
@@ -1381,11 +1426,11 @@ extern "C"
                                                     int channel_index,
                                                     const gvfg_audio_frame_t *frame)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         if (!has_valid_struct_size(frame))
             return handle->rejectChannel(channel_index, GVFG_EINVAL,
-                                         "gvfg_release_channel_audio_frame rejected: frame is null or struct_size is invalid");
+                                         struct_size_rejection("gvfg_release_channel_audio_frame", "frame", "gvfg_audio_frame_t", frame).c_str());
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         return channel ? channel->releaseAudioFrame(*frame)
                        : handle->rejectChannel(channel_index, GVFG_ESTATE,
@@ -1397,12 +1442,12 @@ extern "C"
                                            gvfg_event_t *out_event,
                                            uint32_t timeout_ms)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         if (!has_valid_struct_size(out_event))
             return handle->rejectChannel(channel_index,
                                          GVFG_EINVAL,
-                                         "gvfg_poll_channel_event rejected: out_event is null or struct_size is invalid");
+                                         struct_size_rejection("gvfg_poll_channel_event", "out_event", "gvfg_event_t", out_event).c_str());
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         if (!channel)
             return handle->rejectChannel(channel_index,
@@ -1419,7 +1464,7 @@ extern "C"
                                                      int channel_index,
                                                      void **out_wait_handle)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         if (!out_wait_handle)
             return handle->rejectChannel(channel_index, GVFG_EINVAL,
@@ -1438,14 +1483,14 @@ extern "C"
 
     gvfg_status_t gvfg_stop(gvfg_handle handle)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         return handle->stopAll();
     }
 
     gvfg_status_t gvfg_stop_channel(gvfg_handle handle, int channel_index)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         return channel ? channel->stop()
@@ -1458,12 +1503,12 @@ extern "C"
                                                   int channel_index,
                                                   gvfg_signal_status_t *out_status)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         if (!has_valid_struct_size(out_status))
             return handle->rejectChannel(channel_index,
                                          GVFG_EINVAL,
-                                         "gvfg_get_channel_signal_status rejected: out_status is null or struct_size is invalid");
+                                         struct_size_rejection("gvfg_get_channel_signal_status", "out_status", "gvfg_signal_status_t", out_status).c_str());
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         if (!channel)
             return handle->rejectChannel(channel_index,
@@ -1479,11 +1524,11 @@ extern "C"
                                               int channel_index,
                                               gvfg_video_mode_t *out_mode)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         if (!has_valid_struct_size(out_mode))
             return handle->rejectChannel(channel_index, GVFG_EINVAL,
-                                         "gvfg_get_channel_video_mode rejected: out_mode is null or struct_size is invalid");
+                                         struct_size_rejection("gvfg_get_channel_video_mode", "out_mode", "gvfg_video_mode_t", out_mode).c_str());
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         if (!channel)
             return handle->rejectChannel(channel_index, GVFG_ESTATE,
@@ -1498,12 +1543,12 @@ extern "C"
                                                  int channel_index,
                                                  gvfg_runtime_info_t *out_info)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         if (!has_valid_struct_size(out_info))
             return handle->rejectChannel(channel_index,
                                          GVFG_EINVAL,
-                                         "gvfg_get_channel_runtime_info rejected: out_info is null or struct_size is invalid");
+                                         struct_size_rejection("gvfg_get_channel_runtime_info", "out_info", "gvfg_runtime_info_t", out_info).c_str());
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         if (!channel)
             return handle->rejectChannel(channel_index,
@@ -1518,12 +1563,12 @@ extern "C"
     gvfg_status_t gvfg_get_channel_sdi_info(
         gvfg_handle handle, int channel_index, gvfg_sdi_info_t *out_info)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         if (!has_valid_struct_size(out_info))
             return handle->rejectChannel(
                 channel_index, GVFG_EINVAL,
-                "gvfg_get_channel_sdi_info rejected: out_info is null or struct_size is invalid");
+                struct_size_rejection("gvfg_get_channel_sdi_info", "out_info", "gvfg_sdi_info_t", out_info).c_str());
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
         if (!channel || !channel->session)
             return handle->rejectChannel(
@@ -1538,12 +1583,12 @@ extern "C"
     gvfg_status_t gvfg_get_channel_hdmi_info(
         gvfg_handle handle, int channel_index, gvfg_hdmi_info_t *out_info)
     {
-        if (!handle || (channel_index != GVFG_CHANNEL_0 && channel_index != GVFG_CHANNEL_1))
+        if (!is_live_handle(handle) || (channel_index != GVFG_CHANNEL_0 && channel_index != GVFG_CHANNEL_1))
             return GVFG_EINVAL;
         if (!has_valid_struct_size(out_info))
             return handle->rejectChannel(
                 channel_index, GVFG_EINVAL,
-                "gvfg_get_channel_hdmi_info rejected: out_info is null or struct_size is invalid");
+                struct_size_rejection("gvfg_get_channel_hdmi_info", "out_info", "gvfg_hdmi_info_t", out_info).c_str());
         auto *channel = handle->findChannel(channel_index);
         if (!channel || !channel->session)
         {
@@ -1561,12 +1606,12 @@ extern "C"
     gvfg_status_t gvfg_get_channel_hdmi_audio_info(
         gvfg_handle handle, int channel_index, gvfg_hdmi_audio_info_t *out_info)
     {
-        if (!handle || (channel_index != GVFG_CHANNEL_0 && channel_index != GVFG_CHANNEL_1))
+        if (!is_live_handle(handle) || (channel_index != GVFG_CHANNEL_0 && channel_index != GVFG_CHANNEL_1))
             return GVFG_EINVAL;
         if (!has_valid_struct_size(out_info))
             return handle->rejectChannel(
                 channel_index, GVFG_EINVAL,
-                "gvfg_get_channel_hdmi_audio_info rejected: out_info is null or struct_size is invalid");
+                struct_size_rejection("gvfg_get_channel_hdmi_audio_info", "out_info", "gvfg_hdmi_audio_info_t", out_info).c_str());
         auto *channel = handle->findChannel(channel_index);
         if (!channel || !channel->session)
         {
@@ -1583,11 +1628,11 @@ extern "C"
 
     gvfg_status_t gvfg_get_chip_info(gvfg_handle handle, gvfg_chip_info_t *out_info)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
             return GVFG_EINVAL;
         if (!has_valid_struct_size(out_info))
             return handle->rejectAllChannels(GVFG_EINVAL,
-                                             "gvfg_get_chip_info rejected: out_info is null or struct_size is invalid");
+                                             struct_size_rejection("gvfg_get_chip_info", "out_info", "gvfg_chip_info_t", out_info).c_str());
         auto *channel = handle->findOpenChannel();
         if (!channel || !channel->session)
         {
@@ -1656,8 +1701,21 @@ extern "C"
                                                          char *out_message,
                                                          uint32_t out_message_size)
     {
-        if (!handle)
+        if (!is_live_handle(handle))
+        {
+            // No handle means no saved detail, so explain the rejection itself.
+            if (out_message && out_message_size > 0)
+            {
+                char message[256];
+                std::snprintf(message, sizeof(message),
+                              "handle %p is not a live GVFG handle: it was not returned by "
+                              "gvfg_create, or gvfg_destroy already destroyed it. Pass the handle "
+                              "value itself, not the address of the variable that holds it",
+                              static_cast<const void *>(handle));
+                copy_cstr(out_message, out_message_size, message);
+            }
             return GVFG_EINVAL;
+        }
         return handle->copyChannelError(channel_index, out_message, out_message_size);
     }
 
@@ -1665,7 +1723,7 @@ extern "C"
                                                         int channel_index,
                                                         gvfg_debug_backend_stats_t *out_stats)
     {
-        if (!handle || !out_stats)
+        if (!is_live_handle(handle) || !out_stats)
             return GVFG_EINVAL;
 
         gvfg_channel_session_t *channel = handle->findChannel(channel_index);
@@ -1682,7 +1740,7 @@ extern "C"
 
     gvfg_status_t gvfg_debug_set_user_led(gvfg_handle handle, int on)
     {
-        if (!handle || (on != 0 && on != 1))
+        if (!is_live_handle(handle) || (on != 0 && on != 1))
             return GVFG_EINVAL;
         auto *channel = handle->findOpenChannel();
         if (!channel || !channel->session)
@@ -1694,7 +1752,7 @@ extern "C"
     gvfg_status_t gvfg_debug_get_device_capabilities(
         gvfg_handle handle, gvfg_debug_device_capabilities_t *out_capabilities)
     {
-        if (!handle || !out_capabilities)
+        if (!is_live_handle(handle) || !out_capabilities)
             return GVFG_EINVAL;
         gvfg_channel_session_t *channel = handle->findOpenChannel();
         if (!channel || !channel->session)
@@ -1708,7 +1766,7 @@ extern "C"
                                            uint32_t offset,
                                            uint32_t *out_value)
     {
-        if (!handle || !out_value || (offset & 0x3u) != 0)
+        if (!is_live_handle(handle) || !out_value || (offset & 0x3u) != 0)
             return GVFG_EINVAL;
         return handle->debugReadRegister(offset, *out_value);
     }
@@ -1717,7 +1775,7 @@ extern "C"
                                             uint32_t offset,
                                             uint32_t value)
     {
-        if (!handle || (offset & 0x3u) != 0)
+        if (!is_live_handle(handle) || (offset & 0x3u) != 0)
             return GVFG_EINVAL;
         return handle->debugWriteRegister(offset, value);
     }

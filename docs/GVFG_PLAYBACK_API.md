@@ -2,7 +2,7 @@
 
 English | [繁體中文](GVFG_PLAYBACK_API.zh-TW.md)
 
-Applies to SDK 4.0.0. The application captures data with `gvfg_capture.h` and plays it with
+Applies to SDK 4.0.1. The application captures data with `gvfg_capture.h` and plays it with
 `gvfg_playback.h`; Playback manages the clocks, the shared buffering, and audio/video
 synchronization.
 
