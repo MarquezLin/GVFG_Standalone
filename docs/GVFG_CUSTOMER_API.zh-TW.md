@@ -455,7 +455,8 @@ SDK 4.0.0 變更擷取 ABI。所有應用程式都必須以 4.0 標頭與 import
   `connected == 0`。Channel 尚未 running 時會向 capture backend 更新；running 期間則回傳
   SDK cache，不再額外讀取硬體。
 - `gvfg_get_channel_runtime_info(handle, channel, &info)`：取得指定 channel 已交付 frame 數與
-  依 read 間隔估算的 `capture_fps`。start 時統計值重設。
+  `capture_fps`，即在至少 1 秒的視窗內 `gvfg_read_channel_frame()` 每秒回傳的 frame 數。超過 1 秒
+  沒有回傳 frame 時（例如輸入被拔除或呼叫端停止 read）降為 0。start 時統計值重設。
 - `gvfg_get_channel_sdi_info(handle, channel, &info)`：SDI 輸入的 mode、resolution、fps、
   scan、ST 352 等原始值與可顯示文字。
 - `gvfg_get_channel_hdmi_info(handle, channel, &info)`：HDMI 輸入的 lock、寬高、FPS、色彩格式、

@@ -17,6 +17,7 @@ add_library(gvfg SHARED
     src/gpu/d3d_conversion_pipeline.h
     src/gpu/gvfg_gpu_convert.cpp
     src/gvfg_frame_processor.h
+    src/gvfg_runtime_fps.h
     src/gvfg_error_state.h
     src/gvfg_capture.cpp
 )
@@ -93,4 +94,14 @@ if (MSVC AND GVFG_MINGW_DLLTOOL)
   install(FILES "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}/libgvfg.dll.a"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}
   )
+endif()
+
+if (GVFG_BUILD_TESTS)
+  # Unit tests that need no capture hardware. Run with ctest.
+  add_executable(gvfg_runtime_fps_test tests/runtime_fps_test.cpp src/gvfg_runtime_fps.h)
+  target_include_directories(gvfg_runtime_fps_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  if (MSVC)
+    target_compile_options(gvfg_runtime_fps_test PRIVATE /EHsc /W4)
+  endif()
+  add_test(NAME gvfg_runtime_fps_test COMMAND gvfg_runtime_fps_test)
 endif()

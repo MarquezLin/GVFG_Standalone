@@ -392,6 +392,21 @@ static int phase_abc(Rig &r)
     sized_query("runtime_info running", [&](gvfg_runtime_info_t *p) { return gvfg_get_channel_runtime_info(r.h, r.ch, p); }, rt);
     CHECK(rt.delivered_frames == delivered, "runtime delivered %llu vs read %llu", (unsigned long long)rt.delivered_frames, (unsigned long long)delivered);
     std::printf("  runtime: delivered=%llu capture_fps=%.3f\n", (unsigned long long)rt.delivered_frames, rt.capture_fps);
+    CHECK(rt.capture_fps > 0.0, "capture_fps %.3f while reading", rt.capture_fps);
+    // capture_fps counts frames returned by gvfg_read_channel_frame(). Stop reading while the channel
+    // runs: within the 1 s window the last rate is kept, after it the rate is 0, not the last value.
+    {
+        const double readingFps = rt.capture_fps;
+        Sleep(500);
+        sized_query("runtime_info idle 0.5 s", [&](gvfg_runtime_info_t *p) { return gvfg_get_channel_runtime_info(r.h, r.ch, p); }, rt);
+        std::printf("  runtime after 0.5 s without reads: capture_fps=%.3f\n", rt.capture_fps);
+        CHECK(rt.capture_fps == readingFps, "capture_fps changed to %.3f within the window (was %.3f)", rt.capture_fps, readingFps);
+        Sleep(1000);
+        sized_query("runtime_info idle 1.5 s", [&](gvfg_runtime_info_t *p) { return gvfg_get_channel_runtime_info(r.h, r.ch, p); }, rt);
+        std::printf("  runtime after 1.5 s without reads: capture_fps=%.3f delivered=%llu\n", rt.capture_fps, (unsigned long long)rt.delivered_frames);
+        CHECK(rt.capture_fps == 0.0, "capture_fps %.3f after 1.5 s without reads, expected 0", rt.capture_fps);
+        CHECK(rt.delivered_frames == delivered, "delivered changed without reads: %llu vs %llu", (unsigned long long)rt.delivered_frames, (unsigned long long)delivered);
+    }
     gvfg_event_t ev;
     const gvfg_status_t es = sized_query("poll_event (empty)", [&](gvfg_event_t *p) { return gvfg_poll_channel_event(r.h, r.ch, p, 0); }, ev);
     CHECK(es == GVFG_ETIMEOUT, "unexpected event during steady capture: st=%d type=%s", es, ev_name(ev.type));

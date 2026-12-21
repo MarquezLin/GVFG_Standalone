@@ -484,7 +484,9 @@ stopped. It is implemented by the SDK's capture backend.
   `connected == 0`. While the channel is not running, the status is refreshed from the capture
   backend; while running, the SDK cache is returned without reading the hardware again.
 - `gvfg_get_channel_runtime_info(handle, channel, &info)`: frames delivered on the channel and
-  `capture_fps` estimated from read intervals. The statistics reset on start.
+  `capture_fps`, the frames per second returned by `gvfg_read_channel_frame()` over windows of at
+  least 1 s. It drops to 0 when no frame has been returned for more than 1 s, for example after the
+  input is unplugged or the caller stops reading. The statistics reset on start.
 - `gvfg_get_channel_sdi_info(handle, channel, &info)`: raw values and display strings for SDI mode,
   resolution, fps, scan, ST 352, and so on.
 - `gvfg_get_channel_hdmi_info(handle, channel, &info)`: HDMI lock, width/height, FPS, color format,

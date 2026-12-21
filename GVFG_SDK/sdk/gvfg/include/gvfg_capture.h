@@ -361,7 +361,14 @@ extern "C"
     typedef struct
     {
         uint32_t struct_size;      /* Set to sizeof(gvfg_runtime_info_t). */
-        double capture_fps;        /* Runtime FPS measured from frames returned by gvfg_read_channel_frame(). */
+        /* Frames per second returned by gvfg_read_channel_frame(), timed on the steady
+         * clock when each read returns. A window starts at a returned frame and closes at
+         * the first frame at least 1 s later; the value is updated when a window closes,
+         * so it is 0 until the first window closes. When no frame has been returned for
+         * more than 1 s, it is 0, and the first frame after that starts a new window, so
+         * it stays 0 until that window closes. Reset when
+         * gvfg_start_channel() starts a stopped channel. */
+        double capture_fps;
         uint64_t delivered_frames; /* Number of frames returned by gvfg_read_channel_frame(). */
     } gvfg_runtime_info_t;
 

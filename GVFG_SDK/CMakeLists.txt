@@ -6,6 +6,7 @@ project(gvfg_sdk LANGUAGES CXX)
 set(GVFG_SDK_VERSION "4.0.1")
 
 option(GVFG_ENABLE_INTERNAL_DIAGNOSTICS "Enable SDK diagnostics in non-Debug builds" OFF)
+option(GVFG_BUILD_TESTS "Build the SDK unit tests that need no capture hardware" ON)
 
 include(GNUInstallDirs)
 
@@ -53,6 +54,10 @@ if (MSVC)
   # runtime initialization, and with msvcp140.dll 14.30 or 14.29 the first lock then
   # reads address 0. This definition restores the initializing constructor.
   add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
+endif()
+
+if (GVFG_BUILD_TESTS)
+  enable_testing()
 endif()
 
 add_subdirectory(sdk/gvfg)

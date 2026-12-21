@@ -283,7 +283,7 @@ them.
 
 | Field              | Type       | Meaning                                                                         |
 | ------------------ | ---------- | ------------------------------------------------------------------------------- |
-| `capture_fps`      | `double`   | FPS estimated from successful `gvfg_read_channel_frame()` deliveries; 0 until enough frames |
+| `capture_fps`      | `double`   | Frames per second returned by `gvfg_read_channel_frame()`, timed on the steady clock when each read returns, over windows of at least 1 s that start and end at returned frames; updated when a window closes, so 0 until the first window closes; 0 when no frame has been returned for more than 1 s, and the next frame starts a new window |
 | `delivered_frames` | `uint64_t` | Frames successfully delivered to the caller in this running session            |
 
 ### 1.13 `gvfg_frame_t`

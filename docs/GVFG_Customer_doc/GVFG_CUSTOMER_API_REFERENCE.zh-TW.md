@@ -270,7 +270,7 @@ session 時重設統計；對已 running 的 channel 再次呼叫 Start 不會�
 
 | 欄位                 | 型別         | 說明                                                          |
 | ------------------ | ---------- | ----------------------------------------------------------- |
-| `capture_fps`      | `double`   | 依 `gvfg_read_channel_frame()` 成功交付時間估算的 FPS；尚無足夠 frame 時為 0 |
+| `capture_fps`      | `double`   | `gvfg_read_channel_frame()` 每秒回傳的 frame 數，於每次 read 回傳時以 steady clock 計時；視窗從回傳的 frame 開始，到至少 1 秒後的 frame 結束，視窗結束時才更新，因此第一個視窗結束前為 0；超過 1 秒沒有回傳 frame 時為 0，之後的第一個 frame 開始新的視窗 |
 | `delivered_frames` | `uint64_t` | 此次 running session 中成功交付給 caller 的 frame 數                  |
 
 ### 1.13 `gvfg_frame_t`

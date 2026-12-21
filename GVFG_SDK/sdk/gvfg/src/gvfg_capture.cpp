@@ -8,6 +8,7 @@
 #include "gigabyte_capture_session.h"
 #include "gvfg_frame_processor.h"
 #include "gvfg_struct_size.h"
+#include "gvfg_runtime_fps.h"
 #include "gvfgframework.h"
 
 #include <algorithm>
@@ -307,7 +308,7 @@ struct gvfg_channel_session_t
             return reject(GVFG_ESTATE, "gvfg_get_channel_runtime_info rejected: channel is not open");
 
         std::memset(&out, 0, sizeof(out));
-        out.capture_fps = runtimeFps.load(std::memory_order_relaxed);
+        out.capture_fps = fpsMeter.fps(now_ns());
         out.delivered_frames = deliveredFrames.load(std::memory_order_relaxed);
         return GVFG_OK;
     }
@@ -546,7 +547,7 @@ struct gvfg_channel_session_t
                           "gvfg_read_channel_frame rejected: capture stopped or restarted during the read");
         }
 
-        updateRuntimeFps(now_ns());
+        fpsMeter.onFrame(now_ns());
 
         out = frame;
         if (timing)
@@ -822,39 +823,14 @@ struct gvfg_channel_session_t
         return status;
     }
 
-    void updateRuntimeFps(uint64_t ptsNs)
-    {
-        constexpr uint64_t kFpsWindowNs = 1000000000ULL;
-        const uint64_t windowStart = fpsWindowStartNs.load(std::memory_order_relaxed);
-        if (windowStart == 0 || ptsNs <= windowStart)
-        {
-            fpsWindowStartNs.store(ptsNs, std::memory_order_relaxed);
-            fpsWindowFrameCount.store(0, std::memory_order_relaxed);
-            return;
-        }
-
-        const uint64_t frameCount = fpsWindowFrameCount.fetch_add(1, std::memory_order_relaxed) + 1;
-        const uint64_t elapsedNs = ptsNs - windowStart;
-        if (elapsedNs < kFpsWindowNs)
-            return;
-
-        runtimeFps.store(static_cast<double>(frameCount) * 1e9 /
-                             static_cast<double>(elapsedNs),
-                         std::memory_order_relaxed);
-        fpsWindowStartNs.store(ptsNs, std::memory_order_relaxed);
-        fpsWindowFrameCount.store(0, std::memory_order_relaxed);
-    }
-
     void resetRuntimeCounters()
     {
-        fpsWindowStartNs.store(0, std::memory_order_relaxed);
-        fpsWindowFrameCount.store(0, std::memory_order_relaxed);
+        fpsMeter.reset();
         deliveredFrames.store(0, std::memory_order_relaxed);
         deliveredWidth.store(0, std::memory_order_relaxed);
         deliveredHeight.store(0, std::memory_order_relaxed);
         deliveredBitDepth.store(0, std::memory_order_relaxed);
         deliveredPixelFormat.store(GVFG_PIXFMT_UNKNOWN, std::memory_order_relaxed);
-        runtimeFps.store(0.0, std::memory_order_relaxed);
         videoFrameId = 0;
         audioFrameId = 0;
     }
@@ -881,14 +857,12 @@ struct gvfg_channel_session_t
     int videoInterface = 0;
     bool signalConnected = false;
     mutable std::mutex stateMutex;
-    std::atomic<uint64_t> fpsWindowStartNs{0};
-    std::atomic<uint64_t> fpsWindowFrameCount{0};
+    gvfg::internal::RuntimeFpsMeter fpsMeter;
     std::atomic<uint64_t> deliveredFrames{0};
     std::atomic<uint32_t> deliveredWidth{0};
     std::atomic<uint32_t> deliveredHeight{0};
     std::atomic<uint32_t> deliveredBitDepth{0};
     std::atomic<int> deliveredPixelFormat{GVFG_PIXFMT_UNKNOWN};
-    std::atomic<double> runtimeFps{0.0};
 
     std::atomic<bool> running{false};
     std::mutex frameMutex;
