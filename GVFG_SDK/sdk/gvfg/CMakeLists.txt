@@ -18,6 +18,7 @@ add_library(gvfg SHARED
     src/gpu/gvfg_gpu_convert.cpp
     src/gvfg_frame_processor.h
     src/gvfg_runtime_fps.h
+    src/gvfg_api_names.h
     src/gvfg_error_state.h
     src/gvfg_capture.cpp
 )
@@ -104,4 +105,14 @@ if (GVFG_BUILD_TESTS)
     target_compile_options(gvfg_runtime_fps_test PRIVATE /EHsc /W4)
   endif()
   add_test(NAME gvfg_runtime_fps_test COMMAND gvfg_runtime_fps_test)
+
+  add_executable(gvfg_api_names_test tests/api_names_test.cpp src/gvfg_api_names.h)
+  target_include_directories(gvfg_api_names_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../helpers/gvfg_playback/include)
+  if (MSVC)
+    target_compile_options(gvfg_api_names_test PRIVATE /EHsc /W4)
+  endif()
+  add_test(NAME gvfg_api_names_test COMMAND gvfg_api_names_test)
 endif()

@@ -17,6 +17,11 @@ typedef struct
     uint16_t bits_per_sample; /* Signed interleaved PCM; must be 16. */
 } gvfg_audio_playback_format_t;
 
+/*
+ * GVFG_PREVIEW_PIXFMT_YUY2 and GVFG_PREVIEW_PIXFMT_Y210 have the same values
+ * as GVFG_PIXFMT_YUY2 and GVFG_PIXFMT_Y210 in gvfg_capture.h. This is
+ * guaranteed, so a captured frame's pixel_format can be passed here unchanged.
+ */
 typedef enum
 {
     GVFG_PREVIEW_PIXFMT_YUY2 = 1,

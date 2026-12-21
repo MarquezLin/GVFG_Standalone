@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -36,17 +37,33 @@ static bool all_bytes(const void *p, size_t n, unsigned char b)
     return true;
 }
 
-// Query-style call: too small -> EINVAL and nothing written; larger -> SDK writes sizeof(T),
-// reports sizeof(T), leaves the caller's extra bytes alone; exact -> same status as larger.
+// The 4.0 size of each structure that later versions appended to; the SDK must still accept it.
+template <class T> static constexpr size_t kOldSize = sizeof(T);
+template <> constexpr size_t kOldSize<gvfg_chip_info_t> = offsetof(gvfg_chip_info_t, version_name);
+template <> constexpr size_t kOldSize<gvfg_runtime_info_t> = offsetof(gvfg_runtime_info_t, delivered_audio_frames);
+
+// Query-style call: below the 4.0 size -> EINVAL and nothing written; the 4.0 size of an appended
+// structure -> same status, only those bytes written; larger -> SDK writes sizeof(T), reports
+// sizeof(T), leaves the caller's extra bytes alone; exact -> same status as larger.
 template <class T, class F>
 static gvfg_status_t sized_query(const char *name, F call, T &out)
 {
     Padded<T> p;
     std::memset(&p, 0xCD, sizeof p);
-    p.value.struct_size = (uint32_t)sizeof(T) - 1;
+    p.value.struct_size = (uint32_t)kOldSize<T> - 1;
     const gvfg_status_t tooSmall = call(&p.value);
     CHECK(tooSmall == GVFG_EINVAL, "%s tooSmall st=%d", name, tooSmall);
     CHECK(all_bytes((const char *)&p + 4, sizeof p - 4, 0xCD), "%s wrote on EINVAL", name);
+
+    gvfg_status_t old = GVFG_OK;
+    if (kOldSize<T> != sizeof(T))
+    {
+        std::memset(&p, 0xCD, sizeof p);
+        p.value.struct_size = (uint32_t)kOldSize<T>;
+        old = call(&p.value);
+        if (old == GVFG_OK) CHECK(p.value.struct_size == kOldSize<T>, "%s 4.0-size struct_size=%u", name, p.value.struct_size);
+        CHECK(all_bytes((const char *)&p + kOldSize<T>, sizeof p - kOldSize<T>, 0xCD), "%s wrote past the 4.0 size", name);
+    }
 
     std::memset(&p, 0xCD, sizeof p);
     p.value.struct_size = (uint32_t)(sizeof(T) + sizeof p.tail);
@@ -60,6 +77,7 @@ static gvfg_status_t sized_query(const char *name, F call, T &out)
     out.struct_size = (uint32_t)sizeof(T);
     const gvfg_status_t st = call(&out);
     CHECK(st == big, "%s exact st=%d oversized st=%d", name, st, big);
+    if (kOldSize<T> != sizeof(T)) CHECK(st == old, "%s exact st=%d 4.0-size st=%d", name, st, old);
     if (st == GVFG_OK) CHECK(out.struct_size == sizeof(T), "%s exact struct_size=%u", name, out.struct_size);
     std::printf("  %-22s st=%d (tooSmall=%d)\n", name, st, tooSmall);
     return st;
@@ -206,7 +224,22 @@ static int phase_abc(Rig &r)
                 hdmi.color_format, hdmi.color_format_name, hdmi.color_space, hdmi.color_space_name, hdmi.bit_depth);
     std::printf("  hdmi audio: conn=%d freq=%s bits=%u ch=%u fmt=%s\n", hdmiAudio.connected, hdmiAudio.sample_frequency_name, hdmiAudio.bits_per_sample, hdmiAudio.channels, hdmiAudio.format_name);
     std::printf("  sdi: conn=%d res=%s fps=%d(%s) progressive=%d scan=%s\n", sdi.connected, sdi.resolution_name, (int)sdi.fps, sdi.fps_name, sdi.progressive, sdi.scan_name);
-    std::printf("  chip: date=%08x time=%08x\n", chip.version_date, chip.version_time);
+    std::printf("  chip: date=%08x time=%08x name=\"%s\"\n", chip.version_date, chip.version_time, chip.version_name);
+    {
+        // version_name is the hex digits of version_date and version_time read as YYYY-MM-DD HH:MM:SS.
+        char expected[32];
+        std::snprintf(expected, sizeof expected, "%08X%06X", chip.version_date, chip.version_time);
+        const std::string e(expected), n(chip.version_name);
+        CHECK(n.size() == 19 && n.substr(0, 4) == e.substr(0, 4) && n.substr(5, 2) == e.substr(4, 2) && n.substr(8, 2) == e.substr(6, 2) &&
+                  n.substr(11, 2) == e.substr(8, 2) && n.substr(14, 2) == e.substr(10, 2) && n.substr(17, 2) == e.substr(12, 2),
+              "chip version_name \"%s\" vs %08x %06x", chip.version_name, chip.version_date, chip.version_time);
+    }
+    std::printf("  names: interface=%s scan=%s chroma=%s colorimetry=%s range=%s\n", gvfg_video_interface_name(sig.video_interface),
+                gvfg_scan_name(mode.scan), gvfg_input_chroma_name(mode.chroma), gvfg_colorimetry_name(mode.colorimetry), gvfg_color_range_name(mode.range));
+    CHECK(std::strcmp(gvfg_video_interface_name(sig.video_interface), "Unknown") != 0, "interface %d has no name", sig.video_interface);
+    CHECK(std::strcmp(gvfg_event_type_name(GVFG_EVENT_VIDEO_INPUT_UNPLUG), "Video input unplugged") == 0 &&
+              std::strcmp(gvfg_event_type_name(1234), "Unknown") == 0,
+          "event type names");
     print_mode("mode before start", mode);
     if (!sig.connected) { std::printf("  no signal on channel 0\n"); return 2; }
     CHECK(ms == GVFG_OK, "video_mode st=%d", ms);
@@ -391,7 +424,16 @@ static int phase_abc(Rig &r)
     }
     sized_query("runtime_info running", [&](gvfg_runtime_info_t *p) { return gvfg_get_channel_runtime_info(r.h, r.ch, p); }, rt);
     CHECK(rt.delivered_frames == delivered, "runtime delivered %llu vs read %llu", (unsigned long long)rt.delivered_frames, (unsigned long long)delivered);
-    std::printf("  runtime: delivered=%llu capture_fps=%.3f\n", (unsigned long long)rt.delivered_frames, rt.capture_fps);
+    std::printf("  runtime: delivered=%llu capture_fps=%.3f audio frames=%llu samples=%llu\n", (unsigned long long)rt.delivered_frames, rt.capture_fps,
+                (unsigned long long)rt.delivered_audio_frames, (unsigned long long)rt.delivered_audio_samples);
+    CHECK(rt.delivered_audio_frames == audioBlocks, "runtime audio frames %llu vs read %llu", (unsigned long long)rt.delivered_audio_frames,
+          (unsigned long long)audioBlocks);
+    if (afs == GVFG_OK && af.channels && af.bits_per_sample >= 8)
+    {
+        const uint64_t samples = audioBytes / (af.channels * (af.bits_per_sample / 8));
+        CHECK(rt.delivered_audio_samples == samples, "runtime audio samples %llu vs read %llu", (unsigned long long)rt.delivered_audio_samples,
+              (unsigned long long)samples);
+    }
     CHECK(rt.capture_fps > 0.0, "capture_fps %.3f while reading", rt.capture_fps);
     // capture_fps counts frames returned by gvfg_read_channel_frame(). Stop reading while the channel
     // runs: within the 1 s window the last rate is kept, after it the rate is 0, not the last value.
@@ -417,6 +459,10 @@ static int phase_abc(Rig &r)
     CHECK(same_mode(stopped, mode), "mode after stop differs");
     const uint64_t restartClock = gvfg_get_clock_ns();
     CHECK(gvfg_start_channel(r.h, r.ch) == GVFG_OK, "restart");
+    sized_query("runtime_info restarted", [&](gvfg_runtime_info_t *p) { return gvfg_get_channel_runtime_info(r.h, r.ch, p); }, rt);
+    CHECK(rt.delivered_frames == 0 && rt.delivered_audio_frames == 0 && rt.delivered_audio_samples == 0,
+          "runtime counters after restart: frames=%llu audio frames=%llu samples=%llu", (unsigned long long)rt.delivered_frames,
+          (unsigned long long)rt.delivered_audio_frames, (unsigned long long)rt.delivered_audio_samples);
     lastTs = 0;
     lastId = 0;
     int restarted = 0;

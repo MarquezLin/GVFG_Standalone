@@ -4,11 +4,12 @@
 #include "gvfg_test_device.h"
 #endif
 
+#include "gvfg_api_names.h"
 #include "gvfg_debug.h"
 #include "gigabyte_capture_session.h"
 #include "gvfg_frame_processor.h"
-#include "gvfg_struct_size.h"
 #include "gvfg_runtime_fps.h"
+#include "gvfg_struct_size.h"
 #include "gvfgframework.h"
 
 #include <algorithm>
@@ -35,6 +36,17 @@
 
 using namespace gvfg::internal;
 
+// Fields appended in 4.1. Callers built against 4.0 pass the 4.0 size, which
+// ends where the first appended field starts.
+namespace gvfg::internal
+{
+    template <>
+    inline constexpr size_t kMinStructSize<gvfg_chip_info_t> = offsetof(gvfg_chip_info_t, version_name);
+    template <>
+    inline constexpr size_t kMinStructSize<gvfg_runtime_info_t> =
+        offsetof(gvfg_runtime_info_t, delivered_audio_frames);
+}
+
 namespace
 {
     // The 4.0 sizes are the minimum struct_size each API accepts. Later
@@ -48,7 +60,12 @@ namespace
     static_assert(offsetof(gvfg_audio_frame_t, sample_rate) == 24);
     static_assert(offsetof(gvfg_audio_frame_t, frame_id) == 40);
     static_assert(offsetof(gvfg_audio_frame_t, timestamp_ns) == 48);
-    static_assert(sizeof(gvfg_runtime_info_t) == 24, "gvfg_runtime_info_t x64 4.0 ABI must remain frozen");
+    static_assert(kMinStructSize<gvfg_runtime_info_t> == 24, "gvfg_runtime_info_t x64 4.0 ABI must remain frozen");
+    static_assert(offsetof(gvfg_runtime_info_t, capture_fps) == 8);
+    static_assert(offsetof(gvfg_runtime_info_t, delivered_frames) == 16);
+    static_assert(sizeof(gvfg_runtime_info_t) == 40, "gvfg_runtime_info_t x64 4.1 ABI must remain frozen");
+    static_assert(kMinStructSize<gvfg_chip_info_t> == 12, "gvfg_chip_info_t 4.0 ABI must remain frozen");
+    static_assert(sizeof(gvfg_chip_info_t) == 36, "gvfg_chip_info_t 4.1 ABI must remain frozen");
     static_assert(std::is_standard_layout_v<gvfg_frame_t>);
     static_assert(sizeof(gvfg_frame_t) == 80, "gvfg_frame_t x64 4.0 ABI must remain frozen");
     static_assert(offsetof(gvfg_frame_t, data) == 8);
@@ -310,6 +327,8 @@ struct gvfg_channel_session_t
         std::memset(&out, 0, sizeof(out));
         out.capture_fps = fpsMeter.fps(now_ns());
         out.delivered_frames = deliveredFrames.load(std::memory_order_relaxed);
+        out.delivered_audio_frames = deliveredAudioFrames.load(std::memory_order_relaxed);
+        out.delivered_audio_samples = deliveredAudioSamples.load(std::memory_order_relaxed);
         return GVFG_OK;
     }
 
@@ -794,6 +813,11 @@ struct gvfg_channel_session_t
             out.frame_id = ++audioFrameId;
             out.timestamp_ns = now_ns();
             heldAudioFrame = out;
+            const uint64_t bytesPerSampleFrame =
+                static_cast<uint64_t>(format.channels) * (format.bits_per_sample / 8u);
+            deliveredAudioFrames.fetch_add(1, std::memory_order_relaxed);
+            if (bytesPerSampleFrame != 0)
+                deliveredAudioSamples.fetch_add(out.data_size / bytesPerSampleFrame, std::memory_order_relaxed);
         }
         return GVFG_OK;
     }
@@ -831,6 +855,8 @@ struct gvfg_channel_session_t
         deliveredHeight.store(0, std::memory_order_relaxed);
         deliveredBitDepth.store(0, std::memory_order_relaxed);
         deliveredPixelFormat.store(GVFG_PIXFMT_UNKNOWN, std::memory_order_relaxed);
+        deliveredAudioFrames.store(0, std::memory_order_relaxed);
+        deliveredAudioSamples.store(0, std::memory_order_relaxed);
         videoFrameId = 0;
         audioFrameId = 0;
     }
@@ -863,6 +889,8 @@ struct gvfg_channel_session_t
     std::atomic<uint32_t> deliveredHeight{0};
     std::atomic<uint32_t> deliveredBitDepth{0};
     std::atomic<int> deliveredPixelFormat{GVFG_PIXFMT_UNKNOWN};
+    std::atomic<uint64_t> deliveredAudioFrames{0};
+    std::atomic<uint64_t> deliveredAudioSamples{0};
 
     std::atomic<bool> running{false};
     std::mutex frameMutex;
@@ -1616,6 +1644,9 @@ extern "C"
         }
         gvfg_chip_info_t info{};
         const gvfg_status_t status = channel->session->get_chip_info(info);
+        if (status == GVFG_OK)
+            format_chip_version(info.version_date, info.version_time,
+                                info.version_name, sizeof(info.version_name));
         store_sized(out_info, info);
         return status;
     }
@@ -1643,6 +1674,36 @@ extern "C"
     const char *gvfg_pixel_format_name(int pixel_format)
     {
         return pixel_format_name(pixel_format);
+    }
+
+    const char *gvfg_event_type_name(int event_type)
+    {
+        return event_type_name(event_type);
+    }
+
+    const char *gvfg_video_interface_name(int video_interface)
+    {
+        return video_interface_name(video_interface);
+    }
+
+    const char *gvfg_scan_name(int scan)
+    {
+        return scan_name(scan);
+    }
+
+    const char *gvfg_input_chroma_name(int chroma)
+    {
+        return input_chroma_name(chroma);
+    }
+
+    const char *gvfg_colorimetry_name(int colorimetry)
+    {
+        return colorimetry_name(colorimetry);
+    }
+
+    const char *gvfg_color_range_name(int range)
+    {
+        return color_range_name(range);
     }
 
     const char *gvfg_strerror(gvfg_status_t status)

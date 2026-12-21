@@ -2,7 +2,7 @@
 
 English | [繁體中文](GVFG_PLAYBACK_API.zh-TW.md)
 
-Applies to SDK 4.0.1. The application captures data with `gvfg_capture.h` and plays it with
+Applies to SDK 4.1.0. The application captures data with `gvfg_capture.h` and plays it with
 `gvfg_playback.h`; Playback manages the clocks, the shared buffering, and audio/video
 synchronization.
 
@@ -136,11 +136,7 @@ bool SubmitOneVideo(gvfg_handle capture, int channel, gvfg_playback player)
     v.image.row_bytes = source.row_stride_bytes;
     v.image.frame_id = source.frame_id;
     v.timestamp_ns = source.timestamp_ns;
-    switch (source.pixel_format) {
-    case GVFG_PIXFMT_YUY2: v.image.pixel_format = GVFG_PREVIEW_PIXFMT_YUY2; break;
-    case GVFG_PIXFMT_Y210: v.image.pixel_format = GVFG_PREVIEW_PIXFMT_Y210; break;
-    default: v.image.pixel_format = 0; break;
-    }
+    v.image.pixel_format = source.pixel_format; // YUY2 and Y210 share values with GVFG_PREVIEW_PIXFMT_*
     const auto submit = gvfg_playback_submit_video(player, &v);
     const auto release = gvfg_release_channel_frame(capture, channel, &source);
     return submit == GVFG_PLAYBACK_OK && release == GVFG_OK;

@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 project(gvfg_sdk LANGUAGES CXX)
 
 # Version policy: breaking public API changes bump MAJOR; features bump MINOR; fixes bump PATCH.
-set(GVFG_SDK_VERSION "4.0.1")
+set(GVFG_SDK_VERSION "4.1.0")
 
 option(GVFG_ENABLE_INTERNAL_DIAGNOSTICS "Enable SDK diagnostics in non-Debug builds" OFF)
 option(GVFG_BUILD_TESTS "Build the SDK unit tests that need no capture hardware" ON)

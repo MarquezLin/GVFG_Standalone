@@ -2,7 +2,7 @@
 
 English | [繁體中文](GVFG_CUSTOMER_API_REFERENCE.zh-TW.md)
 
-SDK 4.0.1. Capture, OSD, and Playback are three DLLs. Capture and Playback have their own APIs and
+SDK 4.1.0. Capture, OSD, and Playback are three DLLs. Capture and Playback have their own APIs and
 status codes; OSD uses the Capture `gvfg_status_t`.
 
 SDK 4.0.0 changes the capture ABI: every public capture struct starts with `struct_size`,
@@ -122,6 +122,24 @@ rebuilt.
 - A `GVFG_EINVAL` caused by a structure argument names the parameter and says whether it was NULL or
   had a `struct_size` that was too small. See [0.2](#02-symptoms-of-a-missing-struct_size).
 
+### 0.6 Changes in 4.1.0
+
+SDK 4.1.0 only adds to 4.0. Applications built against 4.0.x run on the 4.1 DLL without being
+rebuilt; rebuild against the 4.1 header to use the additions.
+
+- `gvfg_runtime_info_t` adds `delivered_audio_frames` and `delivered_audio_samples`. See
+  [1.12](#112-gvfg_runtime_info_t).
+- `gvfg_chip_info_t` adds `version_name`, the chip version as `"YYYY-MM-DD HH:MM:SS"`. See
+  [1.22](#122-gvfg_chip_info_t).
+- Added display-name functions for the event, interface, scan, chroma, colorimetry, and range
+  enums. See [2.23a](#223a-enum-display-names).
+- `GVFG_PIXFMT_YUY2`/`GVFG_PIXFMT_Y210` and `GVFG_PREVIEW_PIXFMT_YUY2`/`GVFG_PREVIEW_PIXFMT_Y210`
+  are guaranteed to have the same values. See [1.3](#13-gvfg_pixel_format_t).
+
+An application built against 4.1 that may load a 4.0 DLL checks `gvfg_get_api_version()` before
+calling the new functions, and reads the new fields only when the returned `struct_size` covers
+them. A 4.0 DLL writes 24 bytes of `gvfg_runtime_info_t` and 12 bytes of `gvfg_chip_info_t`.
+
 ## 1. GVFG API types and constants
 
 This section describes every public constant, type, and struct in `gvfg_capture.h`; OSD types are in
@@ -177,6 +195,10 @@ Always test for failure with `status != GVFG_OK`; do not use Windows `FAILED()`/
 | `GVFG_PIXFMT_UNKNOWN` | 0   | Unknown, or no valid signal format yet                                 |
 | `GVFG_PIXFMT_YUY2`    | 1   | 8-bit packed YUV 4:2:2; byte order Y0 U0 Y1 V0, 2 bytes per pixel      |
 | `GVFG_PIXFMT_Y210`    | 2   | 10-bit packed YUV 4:2:2; currently 4 bytes per pixel                   |
+
+`GVFG_PIXFMT_YUY2` and `GVFG_PIXFMT_Y210` have the same values as `GVFG_PREVIEW_PIXFMT_YUY2` and
+`GVFG_PREVIEW_PIXFMT_Y210` in `gvfg_playback.h` ([4.1](#41-preview-types)). This is guaranteed, so
+a captured frame's `pixel_format` can be passed to Playback unchanged.
 
 ### 1.4 `gvfg_channel_t`
 
@@ -285,6 +307,11 @@ them.
 | ------------------ | ---------- | ------------------------------------------------------------------------------- |
 | `capture_fps`      | `double`   | Frames per second returned by `gvfg_read_channel_frame()`, timed on the steady clock when each read returns, over windows of at least 1 s that start and end at returned frames; updated when a window closes, so 0 until the first window closes; 0 when no frame has been returned for more than 1 s, and the next frame starts a new window |
 | `delivered_frames` | `uint64_t` | Frames successfully delivered to the caller in this running session            |
+| `delivered_audio_frames` | `uint64_t` | Since 4.1. Buffers returned by `gvfg_read_channel_audio_frame()` in this running session; 0 while audio is disabled |
+| `delivered_audio_samples` | `uint64_t` | Since 4.1. PCM sample frames (one sample per channel) in those buffers; divide by the sample rate for the delivered duration |
+
+The 4.1 fields are written only when `struct_size` covers them; a 4.0-sized structure (24 bytes)
+is still accepted and receives the first three fields.
 
 ### 1.13 `gvfg_frame_t`
 
@@ -434,8 +461,11 @@ Filled by `gvfg_get_chip_info()`.
 | -------------- | ---------- | -------------------------------------------------------- |
 | `version_date` | `uint32_t` | Chip version date; read its hexadecimal digits as `YYYYMMDD` |
 | `version_time` | `uint32_t` | Chip version time; read its hexadecimal digits as `HHMMSS`   |
+| `version_name` | `char[24]` | Since 4.1. Both values decoded as `"YYYY-MM-DD HH:MM:SS"`; empty when either is not a valid date or time |
 
-For example, `0x20261113` and `0x174645` represent `2026-11-13 17:46:45`.
+For example, `0x20261113` and `0x174645` represent `2026-11-13 17:46:45`, which is the
+`version_name`. A 4.0-sized structure (12 bytes) is still accepted and does not receive
+`version_name`.
 
 ### 1.23 Input video mode enumerations
 
@@ -631,22 +661,14 @@ gvfg_status_t gvfg_get_chip_info(
 - The output struct is cleared on entry; use the output only when the call returns `GVFG_OK`.
 
 ```c
-#include <inttypes.h>
 #include <stdio.h>
 #include <gvfg_capture.h>
 
 void print_chip_info(gvfg_handle handle)
 {
     gvfg_chip_info_t info = {sizeof(gvfg_chip_info_t)};
-    if (gvfg_get_chip_info(handle, &info) == GVFG_OK) {
-        char date[9];
-        char time[9];
-        int date_len = snprintf(date, sizeof date, "%08" PRIX32, info.version_date);
-        int time_len = snprintf(time, sizeof time, "%06" PRIX32, info.version_time);
-        if (date_len == 8 && time_len == 6)
-            printf("Chip version: %.4s-%.2s-%.2s %.2s:%.2s:%.2s\n",
-                   date, date + 4, date + 6, time, time + 2, time + 4);
-    }
+    if (gvfg_get_chip_info(handle, &info) == GVFG_OK && info.version_name[0])
+        printf("Chip version: %s\n", info.version_name); /* e.g. 2026-11-13 17:46:45 */
 }
 ```
 
@@ -973,7 +995,7 @@ const char *gvfg_get_gigabyte_lib_version(void);
 ```
 
 - `gvfg_get_version()` returns the version of the GVFG runtime DLL actually loaded, for example
-  `"4.0.1"`.
+  `"4.1.0"`.
 - The return value is a static null-terminated string; the caller must not free it.
 - Use it for logs, problem reports, and to confirm that the header and DLL come from the same
   version.
@@ -1006,6 +1028,40 @@ const char *gvfg_pixel_format_name(/* [in] */ int pixel_format);
 
 - `pixel_format`: a `gvfg_pixel_format_t` or any other integer.
 - Returns the static English string `"YUY2"`, `"Y210"`, or `"UNKNOWN"`. The caller must not free it.
+
+### 2.23a Enum display names
+
+```c
+const char *gvfg_event_type_name(/* [in] */ int event_type);
+const char *gvfg_video_interface_name(/* [in] */ int video_interface);
+const char *gvfg_scan_name(/* [in] */ int scan);
+const char *gvfg_input_chroma_name(/* [in] */ int chroma);
+const char *gvfg_colorimetry_name(/* [in] */ int colorimetry);
+const char *gvfg_color_range_name(/* [in] */ int range);
+```
+
+Added in 4.1. Each returns a static English display name for UI and logs; the caller must not free
+it. A value outside the enum returns `"Unknown"`, as does each enum's own `*_UNKNOWN` member.
+
+| Function | Enum | Names |
+| --- | --- | --- |
+| `gvfg_event_type_name` | `gvfg_event_type_t` | `"Video format changed"`, `"Video input plugged in"`, `"Video input unplugged"` |
+| `gvfg_video_interface_name` | `gvfg_video_interface_t` | `"SDI"`, `"HDMI"` |
+| `gvfg_scan_name` | `gvfg_scan_t` | `"Progressive"`, `"Interlaced"` |
+| `gvfg_input_chroma_name` | `gvfg_input_chroma_t` | `"RGB"`, `"YUV 4:2:2"`, `"YUV 4:4:4"`, `"YUV 4:2:0"` |
+| `gvfg_colorimetry_name` | `gvfg_colorimetry_t` | `"BT.601"`, `"BT.709"`, `"BT.2020"` |
+| `gvfg_color_range_name` | `gvfg_color_range_t` | `"Limited"`, `"Full"` |
+
+On a DLL older than 4.1 these functions do not exist; check `gvfg_get_api_version()` first if the
+application may load one.
+
+```c
+gvfg_event_t ev = {sizeof(gvfg_event_t)};
+if (gvfg_poll_channel_event(handle, GVFG_CHANNEL_0, &ev, 0) == GVFG_OK)
+    printf("%s: %s %ux%u %s\n", gvfg_event_type_name(ev.type),
+           gvfg_video_interface_name(ev.mode.video_interface),
+           ev.mode.width, ev.mode.height, gvfg_scan_name(ev.mode.scan));
+```
 
 ### 2.24 `gvfg_strerror`
 
@@ -1177,7 +1233,7 @@ This section describes the data types used by Playback; functions and error code
 
 | Member                                   | Value | Meaning                                                              |
 | ---------------------------------------- | ---:| ---------------------------------------------------------------------- |
-| `GVFG_PREVIEW_PIXFMT_YUY2`               | 1   | Packed 8-bit YUV 4:2:2, Y0 U0 Y1 V0; map Capture formats explicitly    |
+| `GVFG_PREVIEW_PIXFMT_YUY2`               | 1   | Packed 8-bit YUV 4:2:2, Y0 U0 Y1 V0; same value as `GVFG_PIXFMT_YUY2`  |
 | `GVFG_PREVIEW_PIXFMT_Y210`               | 2   | Packed 10-bit YUV 4:2:2 in 16-bit containers                           |
 | `GVFG_PREVIEW_PIXFMT_GRAY16`             | 4   | One 16-bit unsigned grayscale component per pixel                      |
 | `GVFG_PREVIEW_PIXFMT_RGBA16`             | 5   | Four 16-bit UNORM components per pixel: R, G, B, A                     |

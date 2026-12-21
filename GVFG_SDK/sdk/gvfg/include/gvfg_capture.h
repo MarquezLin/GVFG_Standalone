@@ -121,8 +121,8 @@
  * header, import library and DLL do not belong together.
  */
 #define GVFG_API_VERSION_MAJOR 4
-#define GVFG_API_VERSION_MINOR 0
-#define GVFG_API_VERSION_PATCH 1
+#define GVFG_API_VERSION_MINOR 1
+#define GVFG_API_VERSION_PATCH 0
 #define GVFG_MAKE_API_VERSION(major, minor, patch) \
     ((((uint32_t)(major)) << 22) | (((uint32_t)(minor)) << 12) | ((uint32_t)(patch)))
 #define GVFG_API_VERSION_GET_MAJOR(version) (((uint32_t)(version)) >> 22)
@@ -155,6 +155,12 @@ extern "C"
         GVFG_EBUSY = -7    /* Device or capture resource is currently busy. */
     };
 
+    /*
+     * GVFG_PIXFMT_YUY2 and GVFG_PIXFMT_Y210 have the same values as
+     * GVFG_PREVIEW_PIXFMT_YUY2 and GVFG_PREVIEW_PIXFMT_Y210 in gvfg_playback.h.
+     * This is guaranteed, so a captured frame's pixel_format can be passed to
+     * the playback API unchanged.
+     */
     typedef enum
     {
         GVFG_PIXFMT_UNKNOWN = 0, /* Unknown format or no valid video signal. */
@@ -310,6 +316,10 @@ extern "C"
         uint32_t struct_size;  /* Set to sizeof(gvfg_chip_info_t). */
         uint32_t version_date; /* Chip version date, interpreted in hexadecimal. */
         uint32_t version_time; /* Chip version time, interpreted in hexadecimal. */
+        /* Added in 4.1. version_date and version_time decoded as
+         * "YYYY-MM-DD HH:MM:SS"; empty when either is not a valid date or time.
+         * Filled only when struct_size covers it. */
+        char version_name[24];
     } gvfg_chip_info_t;
 
     typedef struct
@@ -370,6 +380,12 @@ extern "C"
          * gvfg_start_channel() starts a stopped channel. */
         double capture_fps;
         uint64_t delivered_frames; /* Number of frames returned by gvfg_read_channel_frame(). */
+        /* Added in 4.1; filled only when struct_size covers them. Both are reset
+         * when gvfg_start_channel() starts a stopped channel and stay 0 while
+         * audio is disabled. */
+        uint64_t delivered_audio_frames;  /* Buffers returned by gvfg_read_channel_audio_frame(). */
+        uint64_t delivered_audio_samples; /* PCM sample frames (one sample per channel) in those
+                                           * buffers. Divide by sample_rate for the duration. */
     } gvfg_runtime_info_t;
 
     typedef struct
@@ -880,7 +896,7 @@ extern "C"
         GVFG_PARAM_IN int channel_index,
         GVFG_PARAM_INOUT gvfg_runtime_info_t *out_info);
 
-    /* Return the loaded GVFG runtime DLL version, for example "4.0.1". */
+    /* Return the loaded GVFG runtime DLL version, for example "4.1.0". */
     GVFG_API const char *gvfg_get_version(void);
 
     /* Return the GigabyteLib version compiled into the loaded GVFG runtime DLL. */
@@ -889,6 +905,25 @@ extern "C"
     /* Convert a gvfg_pixel_format_t value to a static English format name. */
     GVFG_API const char *gvfg_pixel_format_name(
         GVFG_PARAM_IN int pixel_format);
+
+    /*
+     * Added in 4.1. Convert an enum value to a static English display name for
+     * UI and logging. The caller must not free the string. A value outside the
+     * enum returns "Unknown". On a DLL that may be older, check
+     * gvfg_get_api_version() for 4.1 or later before calling these.
+     */
+    GVFG_API const char *gvfg_event_type_name(
+        GVFG_PARAM_IN int event_type); /* gvfg_event_type_t */
+    GVFG_API const char *gvfg_video_interface_name(
+        GVFG_PARAM_IN int video_interface); /* gvfg_video_interface_t: "SDI" or "HDMI" */
+    GVFG_API const char *gvfg_scan_name(
+        GVFG_PARAM_IN int scan); /* gvfg_scan_t */
+    GVFG_API const char *gvfg_input_chroma_name(
+        GVFG_PARAM_IN int chroma); /* gvfg_input_chroma_t */
+    GVFG_API const char *gvfg_colorimetry_name(
+        GVFG_PARAM_IN int colorimetry); /* gvfg_colorimetry_t */
+    GVFG_API const char *gvfg_color_range_name(
+        GVFG_PARAM_IN int range); /* gvfg_color_range_t */
 
     /*
      * Convert a GVFG status code to a static English error string.

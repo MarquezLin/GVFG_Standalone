@@ -2,7 +2,7 @@
 
 [English](GVFG_CUSTOMER_API_REFERENCE.md) | 繁體中文
 
-SDK 4.0.1。Capture、OSD 與 Playback 是三個 DLL；Capture 與 Playback 使用各自的 API 與狀態碼，
+SDK 4.1.0。Capture、OSD 與 Playback 是三個 DLL；Capture 與 Playback 使用各自的 API 與狀態碼，
 OSD 使用 Capture 的 `gvfg_status_t`。
 
 SDK 4.0.0 變更擷取 ABI：每個公開擷取結構都以 `struct_size` 開頭，`gvfg_poll_channel_event()`
@@ -112,6 +112,24 @@ SDK 4.0.1 維持 4.0.0 的 ABI。直接替換 DLL 即可，以 4.0.0 建置的�
   `gvfg_destroy()`，或存放 handle 的變數位址。請見 [`gvfg_handle`](#119-gvfg_handle)。
 - 結構參數造成的 `GVFG_EINVAL` 會指出參數名稱，並說明是 NULL 還是 `struct_size` 太小。請見 [0.2](#02-沒有設定-struct_size-的症狀)。
 
+### 0.6 4.1.0 變更
+
+SDK 4.1.0 只在 4.0 上新增內容。以 4.0.x 建置的應用程式不需重新建置即可使用 4.1 DLL；要使用新增
+內容時，請以 4.1 標頭重新建置。
+
+- `gvfg_runtime_info_t` 新增 `delivered_audio_frames` 與 `delivered_audio_samples`。請見
+  [1.12](#112-gvfg_runtime_info_t)。
+- `gvfg_chip_info_t` 新增 `version_name`，即 `"YYYY-MM-DD HH:MM:SS"` 格式的晶片版本。請見
+  [1.22](#122-gvfg_chip_info_t)。
+- 新增 event、介面、scan、chroma、colorimetry 與 range 列舉的顯示名稱函式。請見
+  [2.23a](#223a-列舉顯示名稱)。
+- 明定 `GVFG_PIXFMT_YUY2`／`GVFG_PIXFMT_Y210` 與 `GVFG_PREVIEW_PIXFMT_YUY2`／
+  `GVFG_PREVIEW_PIXFMT_Y210` 數值相同。請見 [1.3](#13-gvfg_pixel_format_t)。
+
+以 4.1 建置、但可能載入 4.0 DLL 的應用程式，呼叫新函式前須先檢查 `gvfg_get_api_version()`，且只在
+回傳的 `struct_size` 涵蓋新欄位時才讀取。4.0 DLL 對 `gvfg_runtime_info_t` 寫入 24 bytes，對
+`gvfg_chip_info_t` 寫入 12 bytes。
+
 ## 1. GVFG API 結構與常數
 
 說明 `gvfg_capture.h` 的所有公開常數、型別、結構；OSD 型別見第 3 節。
@@ -165,6 +183,10 @@ SDK 4.0.1 維持 4.0.0 的 ABI。直接替換 DLL 即可，以 4.0.0 建置的�
 | `GVFG_PIXFMT_UNKNOWN` | 0   | 未知或尚無有效訊號格式                                                   |
 | `GVFG_PIXFMT_YUY2`    | 1   | 8-bit packed YUV 4:2:2；byte order Y0 U0 Y1 V0，每 pixel 2 bytes |
 | `GVFG_PIXFMT_Y210`    | 2   | 10-bit packed YUV 4:2:2；目前每 pixel 4 bytes                     |
+
+`GVFG_PIXFMT_YUY2`、`GVFG_PIXFMT_Y210` 與 `gvfg_playback.h` 的 `GVFG_PREVIEW_PIXFMT_YUY2`、
+`GVFG_PREVIEW_PIXFMT_Y210`（[4.1](#41-preview-型別)）數值相同，SDK 保證這一點，擷取 frame 的
+`pixel_format` 可以直接傳給 Playback。
 
 ### 1.4 `gvfg_channel_t`
 
@@ -272,6 +294,10 @@ session 時重設統計；對已 running 的 channel 再次呼叫 Start 不會�
 | ------------------ | ---------- | ----------------------------------------------------------- |
 | `capture_fps`      | `double`   | `gvfg_read_channel_frame()` 每秒回傳的 frame 數，於每次 read 回傳時以 steady clock 計時；視窗從回傳的 frame 開始，到至少 1 秒後的 frame 結束，視窗結束時才更新，因此第一個視窗結束前為 0；超過 1 秒沒有回傳 frame 時為 0，之後的第一個 frame 開始新的視窗 |
 | `delivered_frames` | `uint64_t` | 此次 running session 中成功交付給 caller 的 frame 數                  |
+| `delivered_audio_frames` | `uint64_t` | 自 4.1 起。此次 running session 中 `gvfg_read_channel_audio_frame()` 回傳的 buffer 數；audio 未啟用時為 0 |
+| `delivered_audio_samples` | `uint64_t` | 自 4.1 起。這些 buffer 內的 PCM sample frame 數（每個聲道各一個 sample）；除以取樣率即為已交付的長度 |
+
+4.1 新增的欄位只在 `struct_size` 涵蓋時才寫入；4.0 大小（24 bytes）的結構仍會被接受，並取得前三個欄位。
 
 ### 1.13 `gvfg_frame_t`
 
@@ -417,8 +443,10 @@ SDK 會記錄每個由 `gvfg_create()` 建立、尚未由 `gvfg_destroy()` 銷�
 | -------------- | ---------- | -------------------------------------- |
 | `version_date` | `uint32_t` | 晶片版本日期；以十六進位數字讀作 `YYYYMMDD`            |
 | `version_time` | `uint32_t` | 晶片版本時間；以十六進位數字讀作 `HHMMSS`              |
+| `version_name` | `char[24]` | 自 4.1 起。上述兩值解碼後的 `"YYYY-MM-DD HH:MM:SS"`；任一值不是有效日期或時間時為空字串 |
 
-例如 `0x20261113`、`0x174645` 代表 `2026-11-13 17:46:45`。
+例如 `0x20261113`、`0x174645` 代表 `2026-11-13 17:46:45`，也就是 `version_name` 的內容。4.0 大小
+（12 bytes）的結構仍會被接受，但不會取得 `version_name`。
 
 ### 1.23 輸入影像模式列舉
 
@@ -603,22 +631,14 @@ gvfg_status_t gvfg_get_chip_info(
 - 呼叫時輸出結構先被清零；只有回傳 `GVFG_OK` 時才可使用輸出資料。
 
 ```c
-#include <inttypes.h>
 #include <stdio.h>
 #include <gvfg_capture.h>
 
 void print_chip_info(gvfg_handle handle)
 {
     gvfg_chip_info_t info = {sizeof(gvfg_chip_info_t)};
-    if (gvfg_get_chip_info(handle, &info) == GVFG_OK) {
-        char date[9];
-        char time[9];
-        int date_len = snprintf(date, sizeof date, "%08" PRIX32, info.version_date);
-        int time_len = snprintf(time, sizeof time, "%06" PRIX32, info.version_time);
-        if (date_len == 8 && time_len == 6)
-            printf("Chip version: %.4s-%.2s-%.2s %.2s:%.2s:%.2s\n",
-                   date, date + 4, date + 6, time, time + 2, time + 4);
-    }
+    if (gvfg_get_chip_info(handle, &info) == GVFG_OK && info.version_name[0])
+        printf("Chip version: %s\n", info.version_name); /* 例如 2026-11-13 17:46:45 */
 }
 ```
 
@@ -933,7 +953,7 @@ const char *gvfg_get_version(void);
 const char *gvfg_get_gigabyte_lib_version(void);
 ```
 
-- 回傳目前實際載入的 GVFG runtime DLL 版本，例如 `"4.0.1"`。
+- 回傳目前實際載入的 GVFG runtime DLL 版本，例如 `"4.1.0"`。
 - 回傳值是靜態 null-terminated 字串，caller 不可 free。
 - 可用於 log、問題回報，以及確認 header、DLL 是否來自同一版本。
 - `gvfg_get_gigabyte_lib_version()` 回傳編譯進目前 runtime 的 GigabyteLib 版本常數，
@@ -963,6 +983,39 @@ const char *gvfg_pixel_format_name(/* [in] */ int pixel_format);
 
 - `pixel_format`：`gvfg_pixel_format_t` 或其他整數值。
 - 回傳：靜態英文字串 `"YUY2"`、`"Y210"` 或 `"UNKNOWN"`。Caller 不可 free。
+
+### 2.23a 列舉顯示名稱
+
+```c
+const char *gvfg_event_type_name(/* [in] */ int event_type);
+const char *gvfg_video_interface_name(/* [in] */ int video_interface);
+const char *gvfg_scan_name(/* [in] */ int scan);
+const char *gvfg_input_chroma_name(/* [in] */ int chroma);
+const char *gvfg_colorimetry_name(/* [in] */ int colorimetry);
+const char *gvfg_color_range_name(/* [in] */ int range);
+```
+
+自 4.1 起提供。每個函式回傳供 UI 與 log 使用的靜態英文顯示名稱，caller 不可 free。列舉範圍外的值
+以及各列舉的 `*_UNKNOWN` 成員都回傳 `"Unknown"`。
+
+| 函式 | 列舉 | 名稱 |
+| --- | --- | --- |
+| `gvfg_event_type_name` | `gvfg_event_type_t` | `"Video format changed"`、`"Video input plugged in"`、`"Video input unplugged"` |
+| `gvfg_video_interface_name` | `gvfg_video_interface_t` | `"SDI"`、`"HDMI"` |
+| `gvfg_scan_name` | `gvfg_scan_t` | `"Progressive"`、`"Interlaced"` |
+| `gvfg_input_chroma_name` | `gvfg_input_chroma_t` | `"RGB"`、`"YUV 4:2:2"`、`"YUV 4:4:4"`、`"YUV 4:2:0"` |
+| `gvfg_colorimetry_name` | `gvfg_colorimetry_t` | `"BT.601"`、`"BT.709"`、`"BT.2020"` |
+| `gvfg_color_range_name` | `gvfg_color_range_t` | `"Limited"`、`"Full"` |
+
+4.1 之前的 DLL 沒有這些函式；應用程式可能載入舊 DLL 時，請先檢查 `gvfg_get_api_version()`。
+
+```c
+gvfg_event_t ev = {sizeof(gvfg_event_t)};
+if (gvfg_poll_channel_event(handle, GVFG_CHANNEL_0, &ev, 0) == GVFG_OK)
+    printf("%s: %s %ux%u %s\n", gvfg_event_type_name(ev.type),
+           gvfg_video_interface_name(ev.mode.video_interface),
+           ev.mode.width, ev.mode.height, gvfg_scan_name(ev.mode.scan));
+```
 
 ### 2.24 `gvfg_strerror`
 
@@ -1122,7 +1175,7 @@ gvfg_status_t gvfg_render_osd_frame_bgra(
 
 | 成員                           | 值   | 說明                                             |
 | ---------------------------- | ---:| ---------------------------------------------- |
-| `GVFG_PREVIEW_PIXFMT_YUY2`   | 1   | Packed 8-bit YUV 4:2:2，Y0 U0 Y1 V0；Capture 格式應明確對應 |
+| `GVFG_PREVIEW_PIXFMT_YUY2`   | 1   | Packed 8-bit YUV 4:2:2，Y0 U0 Y1 V0；與 `GVFG_PIXFMT_YUY2` 數值相同 |
 | `GVFG_PREVIEW_PIXFMT_Y210`   | 2   | Packed 10-bit YUV 4:2:2，16-bit containers |
 | `GVFG_PREVIEW_PIXFMT_GRAY16` | 4   | 每 pixel 一個 16-bit unsigned grayscale component |
 | `GVFG_PREVIEW_PIXFMT_RGBA16` | 5   | 每 pixel 四個 16-bit UNORM component：R、G、B、A      |

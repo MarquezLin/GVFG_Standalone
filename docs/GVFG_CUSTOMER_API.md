@@ -2,7 +2,7 @@
 
 English | [繁體中文](GVFG_CUSTOMER_API.zh-TW.md)
 
-This guide covers the public capture interface `gvfg_capture.h` in SDK 4.0.1, and the optional
+This guide covers the public capture interface `gvfg_capture.h` in SDK 4.1.0, and the optional
 OSD interface `gvfg_osd.h`. Video, audio, and synchronized playback use `gvfg_playback.h`; see the
 [Unified Playback Guide](GVFG_PLAYBACK_API.md) for the full flow. Capture, OSD, and Playback are
 separate DLLs, and Capture and Playback use separate handles.
@@ -193,7 +193,7 @@ Windows `FAILED()`/`SUCCEEDED()` macros.
 `gvfg_strerror()` returns a static English description; the caller must not free it.
 
 `gvfg_get_version()` returns the version of the `gvfg.dll` actually loaded, as a static string such
-as `"4.0.1"`; the caller must not free it. `gvfg_get_api_version()` returns the same version as a
+as `"4.1.0"`; the caller must not free it. `gvfg_get_api_version()` returns the same version as a
 number for compatibility checks. To record the detailed reason for the most recent
 failure, call `gvfg_get_channel_last_sdk_error_detail()` immediately after the failing call. It
 returns public diagnostic text suitable for problem reports.
@@ -209,6 +209,10 @@ returns public diagnostic text suitable for problem reports.
 
 Always use `gvfg_frame_t.row_stride_bytes` as the actual row pitch. Currently unsupported input
 formats return `GVFG_ENOTSUP`. `gvfg_pixel_format_name()` returns a static format name.
+
+`GVFG_PIXFMT_YUY2` and `GVFG_PIXFMT_Y210` have the same values as `GVFG_PREVIEW_PIXFMT_YUY2` and
+`GVFG_PREVIEW_PIXFMT_Y210` in `gvfg_playback.h`. This is guaranteed, so a captured frame's
+`pixel_format` can be passed to the Playback API unchanged; no conversion table is needed.
 
 ### `gvfg_frame_t`
 
@@ -409,6 +413,21 @@ status = gvfg_clear_channel_osd(handle, channel, 1);               // Clear
 if (status != GVFG_OK) return status;
 ```
 
+### Migrating to SDK 4.1.0
+
+SDK 4.1.0 only adds to 4.0, so applications built against 4.0.x run on the 4.1 DLL without being
+rebuilt. To use the additions, rebuild against the 4.1 header:
+
+- `gvfg_runtime_info_t` adds `delivered_audio_frames` and `delivered_audio_samples`.
+- `gvfg_chip_info_t` adds `version_name`, the chip version as `"YYYY-MM-DD HH:MM:SS"`.
+- Added `gvfg_event_type_name()`, `gvfg_video_interface_name()`, `gvfg_scan_name()`,
+  `gvfg_input_chroma_name()`, `gvfg_colorimetry_name()`, and `gvfg_color_range_name()`.
+- The capture and preview pixel format values for YUY2 and Y210 are now documented as equal.
+
+An application built against 4.1 that may load a 4.0 DLL must check `gvfg_get_api_version()`
+before calling the new functions, and read the new fields only when the returned `struct_size`
+covers them; see [Versioned structures](#versioned-structures).
+
 ### Migrating to SDK 4.0.0
 
 SDK 4.0.0 changes the capture ABI. Rebuild every application against the 4.0 header and import
@@ -486,7 +505,10 @@ stopped. It is implemented by the SDK's capture backend.
 - `gvfg_get_channel_runtime_info(handle, channel, &info)`: frames delivered on the channel and
   `capture_fps`, the frames per second returned by `gvfg_read_channel_frame()` over windows of at
   least 1 s. It drops to 0 when no frame has been returned for more than 1 s, for example after the
-  input is unplugged or the caller stops reading. The statistics reset on start.
+  input is unplugged or the caller stops reading. Since 4.1 it also reports
+  `delivered_audio_frames`, the buffers returned by `gvfg_read_channel_audio_frame()`, and
+  `delivered_audio_samples`, the PCM sample frames in them; divide by the sample rate for the
+  delivered audio duration. The statistics reset on start.
 - `gvfg_get_channel_sdi_info(handle, channel, &info)`: raw values and display strings for SDI mode,
   resolution, fps, scan, ST 352, and so on.
 - `gvfg_get_channel_hdmi_info(handle, channel, &info)`: HDMI lock, width/height, FPS, color format,
@@ -494,7 +516,11 @@ stopped. It is implemented by the SDK's capture backend.
 - `gvfg_get_channel_hdmi_audio_info(handle, channel, &info)`: HDMI audio lock, sample-frequency
   code, bits per sample, channel count, and format code.
 - `gvfg_get_chip_info(handle, &info)`: chip version date and time; at least one channel on the
-  handle must be open.
+  handle must be open. Since 4.1, `version_name` holds them decoded as `"YYYY-MM-DD HH:MM:SS"`.
+- `gvfg_event_type_name()`, `gvfg_video_interface_name()`, `gvfg_scan_name()`,
+  `gvfg_input_chroma_name()`, `gvfg_colorimetry_name()`, `gvfg_color_range_name()` (since 4.1):
+  static English display names for the matching enums, for UI and logs. A value outside the enum
+  returns `"Unknown"`.
 
 Use the `video_interface` from `gvfg_get_channel_signal_status()` to choose between the SDI and HDMI
 queries. All of these queries require the channel to be open and otherwise return `GVFG_ESTATE`;

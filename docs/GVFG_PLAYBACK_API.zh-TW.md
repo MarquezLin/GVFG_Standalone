@@ -2,7 +2,7 @@
 
 [English](GVFG_PLAYBACK_API.md) | 繁體中文
 
-適用於 SDK 4.0.1。應用程式使用 `gvfg_capture.h` 擷取資料，使用
+適用於 SDK 4.1.0。應用程式使用 `gvfg_capture.h` 擷取資料，使用
 `gvfg_playback.h` 播放；時鐘、共同緩衝及影音同步由 Playback 管理。
 
 ## 1. 連結與部署
@@ -122,11 +122,7 @@ bool SubmitOneVideo(gvfg_handle capture, int channel, gvfg_playback player)
     v.image.row_bytes = source.row_stride_bytes;
     v.image.frame_id = source.frame_id;
     v.timestamp_ns = source.timestamp_ns;
-    switch (source.pixel_format) {
-    case GVFG_PIXFMT_YUY2: v.image.pixel_format = GVFG_PREVIEW_PIXFMT_YUY2; break;
-    case GVFG_PIXFMT_Y210: v.image.pixel_format = GVFG_PREVIEW_PIXFMT_Y210; break;
-    default: v.image.pixel_format = 0; break;
-    }
+    v.image.pixel_format = source.pixel_format; // YUY2、Y210 與 GVFG_PREVIEW_PIXFMT_* 數值相同
     const auto submit = gvfg_playback_submit_video(player, &v);
     const auto release = gvfg_release_channel_frame(capture, channel, &source);
     return submit == GVFG_PLAYBACK_OK && release == GVFG_OK;

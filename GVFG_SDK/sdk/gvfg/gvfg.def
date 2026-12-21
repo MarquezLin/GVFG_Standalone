@@ -36,6 +36,12 @@ EXPORTS
     gvfg_get_version
     gvfg_get_gigabyte_lib_version
     gvfg_pixel_format_name
+    gvfg_event_type_name
+    gvfg_video_interface_name
+    gvfg_scan_name
+    gvfg_input_chroma_name
+    gvfg_colorimetry_name
+    gvfg_color_range_name
     gvfg_strerror
     gvfg_get_channel_last_sdk_error_detail
     gvfg_debug_get_channel_backend_stats

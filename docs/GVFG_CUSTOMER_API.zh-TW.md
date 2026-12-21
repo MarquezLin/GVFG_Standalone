@@ -2,7 +2,7 @@
 
 [English](GVFG_CUSTOMER_API.md) | 繁體中文
 
-本文件說明 SDK 4.0.1 的公開擷取介面 `gvfg_capture.h`，以及選用的 OSD 介面 `gvfg_osd.h`。
+本文件說明 SDK 4.1.0 的公開擷取介面 `gvfg_capture.h`，以及選用的 OSD 介面 `gvfg_osd.h`。
 影像／音訊／同步播放另使用 `gvfg_playback.h`，完整流程見
 [統一影音播放使用手冊](GVFG_PLAYBACK_API.zh-TW.md)。Capture、OSD 與 Playback 是不同的 DLL；
 Capture 與 Playback 使用不同 handle。
@@ -185,7 +185,7 @@ Windows `FAILED()`／`SUCCEEDED()`。
 可用 `gvfg_strerror()` 取得靜態英文說明字串；呼叫端不可釋放該字串。
 
 可用 `gvfg_get_version()` 查詢目前實際載入的 `gvfg.dll` 版本。回傳值為
-靜態字串，例如 `"4.0.1"`，呼叫端不可釋放。`gvfg_get_api_version()` 以數值回傳相同版本，
+靜態字串，例如 `"4.1.0"`，呼叫端不可釋放。`gvfg_get_api_version()` 以數值回傳相同版本，
 供相容性檢查使用。
 需要記錄最近一次失敗的詳細原因時，可在 API 失敗後立即呼叫
 `gvfg_get_channel_last_sdk_error_detail()`。此 API 回傳可供問題回報使用的公開診斷文字。
@@ -202,6 +202,10 @@ Windows `FAILED()`／`SUCCEEDED()`。
 實際列距以 `gvfg_frame_t.row_stride_bytes` 為準。
 目前不支援的輸入格式會回傳 `GVFG_ENOTSUP`。可用
 `gvfg_pixel_format_name()` 取得靜態格式名稱。
+
+`GVFG_PIXFMT_YUY2`、`GVFG_PIXFMT_Y210` 與 `gvfg_playback.h` 的 `GVFG_PREVIEW_PIXFMT_YUY2`、
+`GVFG_PREVIEW_PIXFMT_Y210` 數值相同，SDK 保證這一點。擷取 frame 的 `pixel_format` 可以直接傳給
+Playback API，不需要自行撰寫對照表。
 
 ### `gvfg_frame_t`
 
@@ -387,6 +391,20 @@ status = gvfg_clear_channel_osd(handle, channel, 1);               // Clear
 if (status != GVFG_OK) return status;
 ```
 
+### SDK 4.1.0 介面遷移
+
+SDK 4.1.0 只在 4.0 上新增內容，以 4.0.x 建置的應用程式不需重新建置即可使用 4.1 DLL。要使用新增
+內容時，請以 4.1 標頭重新建置：
+
+- `gvfg_runtime_info_t` 新增 `delivered_audio_frames` 與 `delivered_audio_samples`。
+- `gvfg_chip_info_t` 新增 `version_name`，即 `"YYYY-MM-DD HH:MM:SS"` 格式的晶片版本。
+- 新增 `gvfg_event_type_name()`、`gvfg_video_interface_name()`、`gvfg_scan_name()`、
+  `gvfg_input_chroma_name()`、`gvfg_colorimetry_name()` 與 `gvfg_color_range_name()`。
+- 文件明定擷取與 preview 的 YUY2、Y210 像素格式數值相同。
+
+以 4.1 建置、但可能載入 4.0 DLL 的應用程式，呼叫新函式前須先檢查 `gvfg_get_api_version()`；
+新欄位只在回傳的 `struct_size` 涵蓋時才可讀取，詳見[版本化結構](#版本化結構)。
+
 ### SDK 4.0.0 介面遷移
 
 SDK 4.0.0 變更擷取 ABI。所有應用程式都必須以 4.0 標頭與 import library 重新建置，並部署同一次建置的
@@ -456,7 +474,10 @@ SDK 4.0.0 變更擷取 ABI。所有應用程式都必須以 4.0 標頭與 import
   SDK cache，不再額外讀取硬體。
 - `gvfg_get_channel_runtime_info(handle, channel, &info)`：取得指定 channel 已交付 frame 數與
   `capture_fps`，即在至少 1 秒的視窗內 `gvfg_read_channel_frame()` 每秒回傳的 frame 數。超過 1 秒
-  沒有回傳 frame 時（例如輸入被拔除或呼叫端停止 read）降為 0。start 時統計值重設。
+  沒有回傳 frame 時（例如輸入被拔除或呼叫端停止 read）降為 0。自 4.1 起另提供
+  `delivered_audio_frames`（`gvfg_read_channel_audio_frame()` 回傳的 buffer 數）與
+  `delivered_audio_samples`（這些 buffer 內的 PCM sample frame 數），除以取樣率即為已交付的音訊
+  長度。start 時統計值重設。
 - `gvfg_get_channel_sdi_info(handle, channel, &info)`：SDI 輸入的 mode、resolution、fps、
   scan、ST 352 等原始值與可顯示文字。
 - `gvfg_get_channel_hdmi_info(handle, channel, &info)`：HDMI 輸入的 lock、寬高、FPS、色彩格式、
@@ -464,6 +485,10 @@ SDK 4.0.0 變更擷取 ABI。所有應用程式都必須以 4.0 標頭與 import
 - `gvfg_get_channel_hdmi_audio_info(handle, channel, &info)`：HDMI 音訊的 lock、取樣頻率代碼、
   位元數、聲道數與格式代碼。
 - `gvfg_get_chip_info(handle, &info)`：晶片版本日期與時間；同一 handle 至少要有一個 channel 已 open。
+  自 4.1 起，`version_name` 提供解碼後的 `"YYYY-MM-DD HH:MM:SS"` 字串。
+- `gvfg_event_type_name()`、`gvfg_video_interface_name()`、`gvfg_scan_name()`、
+  `gvfg_input_chroma_name()`、`gvfg_colorimetry_name()`、`gvfg_color_range_name()`（自 4.1 起）：
+  回傳對應列舉的靜態英文顯示名稱，供 UI 與 log 使用。列舉範圍外的值回傳 `"Unknown"`。
 
 依 `gvfg_get_channel_signal_status()` 的 `video_interface` 選擇查詢 SDI 或 HDMI。
 以上查詢都要求指定 channel 已 open，否則回傳 `GVFG_ESTATE`；只有回傳 `GVFG_OK` 時才可使用輸出。
