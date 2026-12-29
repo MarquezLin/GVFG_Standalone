@@ -154,11 +154,14 @@ matches the code. Never weaken an invariant and never drop a thread to get a pas
 `start`, `stop`, `readFrame`, `releaseFrame`, `releaseHeldFrameForStop`), and
 `GVFG_SDK/sdk/gvfg/src/gigabyte/gigabyte_capture_session.cpp` with its `.h` (`start_stream`, `stop_stream`,
 `wait_frame`, `release_frame`, `handle_signal_event`, `restart_stream_after_signal_change`,
-`wait_for_recovery`). **Sync commit: `a838bed`** (SDK 4.0.1: live-handle checks in the extern "C" entry points). The
-model was last confirmed against the code at this commit. That commit added steps that touch no modelled variable:
-the video mode refresh during recovery, the mode snapshot in `wait_frame`, and the event payload. The payload is
-built under the session's callback lock and takes `state_mutex_`, then `frameMutex`, then `eventMutex`, one at a
-time.
+`wait_for_recovery`). **Sync commit: `331fd56`** (SDK 4.1.0). The model was last confirmed against the code at
+this commit. Since `a838bed`, `9252a9c` replaced the `capture_fps` atomics with `RuntimeFpsMeter`: `readFrame`
+calls `fpsMeter.onFrame()` after the delivery decision, outside `frameMutex`, where `updateRuntimeFps` was, and
+`start()` resets it in `resetRuntimeCounters()` before `start_stream`. The meter's mutex is a leaf lock. `331fd56`
+added audio counters in `readAudioFrame` and the same reset. Neither touches a modelled variable, check or
+ordering. Earlier, the 4.0.0 commit added the video mode refresh during recovery, the mode snapshot in `wait_frame`,
+and the event payload, also outside the model. The payload is built under the session's callback lock and takes
+`state_mutex_`, then `frameMutex`, then `eventMutex`, one at a time.
 
 ### Keeping it in step
 
